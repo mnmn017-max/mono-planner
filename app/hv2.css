@@ -391,3 +391,44 @@
 .hvm-m .hvm-b{width:40px;height:40px}
 .hvm-m .hvm-b svg{width:17px;height:17px}
 @media (prefers-reduced-motion:reduce){ .hvm-dot,.hvm-flat{animation:none!important} .hvm-arc{transition:none} }
+
+/* ===== 플래너 동그라미 = 타이머 스위치 ===== */
+.hv2-list .hv2-ck{flex:none;appearance:none;border:0;background:transparent;padding:0;margin:-8px -6px -8px -8px;width:46px;height:46px;display:grid;place-items:center;cursor:pointer;-webkit-tap-highlight-color:transparent;border-radius:50%}
+.hv2-list .hv2-ck:focus-visible{outline:2px solid #C9963F;outline-offset:-4px}
+.hv2-ckc{position:relative;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;box-sizing:border-box;transition:transform .12s,background .15s,border-color .15s,color .15s}
+.hv2-ckc svg{position:relative;z-index:1}
+.hv2-ck:active .hv2-ckc{transform:scale(.9)}
+/* 시작 전: 빈 동그라미 + 옅은 ▶ */
+.hv2-ck-idle .hv2-ckc{border:2px solid #DCCBC1;background:#fff;color:#C8B1A7}
+.hv2-ck-idle .hv2-ckc svg{margin-left:2px}
+@media (hover:hover){ .hv2-ck-idle:hover .hv2-ckc{border-color:#7B1D1D;color:#7B1D1D;background:#FCF4F1} }
+/* 일시정지: 버건디 테두리 + ▶ (누르면 이어서) */
+.hv2-ck-pause .hv2-ckc{border:2px solid #9B2D2D;background:#FBEDE8;color:#7B1D1D}
+.hv2-ck-pause .hv2-ckc svg{margin-left:2px}
+@media (hover:hover){ .hv2-ck-pause:hover .hv2-ckc{background:#F6DED6} }
+/* 측정 중: 버건디 원 + 도는 로즈골드 링 + 옅은 체크(누르면 완료) */
+.hv2-ck-run .hv2-ckc{background:linear-gradient(180deg,#B5463F,#7E2121);box-shadow:0 4px 10px -4px rgba(110,24,24,.7),inset 0 1px 0 rgba(255,205,185,.45)}
+.hv2-ck-run .hv2-ckc svg{opacity:.6;transition:opacity .15s}
+@media (hover:hover){ .hv2-ck-run:hover .hv2-ckc svg,.hv2-ck-run:focus-visible .hv2-ckc svg{opacity:1} }
+.hv2-ckspin{position:absolute;inset:-5px;border-radius:50%;background:conic-gradient(from 0deg,rgba(239,198,174,0) 0deg,#EFC6AE 200deg,#C98A6B 300deg,rgba(201,138,107,0) 360deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2.5px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2.5px));animation:hv2Spin 2.4s linear infinite}
+@keyframes hv2Spin{to{transform:rotate(360deg)}}
+/* 완료: 초록 원 + 체크 */
+.hv2-ck-done .hv2-ckc{background:#2F7A4C;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+@media (hover:hover){ .hv2-ck-done:hover .hv2-ckc{background:#3B8C5A} }
+/* 계획 제출 전: 잠김 느낌 */
+.hv2-ck-lock .hv2-ckc{border-style:dashed;border-color:#DDD0C7;background:#FAF6F2;color:#CDBCB3}
+.hv2-list .hv2-row .todo-check{display:none}
+/* 완료 되돌리기 알림 */
+.hv2-undo{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translate(-50%,16px);opacity:0;z-index:9000;display:flex;align-items:center;gap:12px;max-width:min(440px,calc(100vw - 32px));padding:9px 9px 9px 12px;border-radius:999px;background:linear-gradient(180deg,#3A1A1C,#24100F);color:#F6E9E2;box-shadow:0 18px 34px -16px rgba(40,10,10,.75),inset 0 1px 0 rgba(255,220,200,.12);transition:transform .25s ease,opacity .25s ease;font-family:Inter,'Pretendard',system-ui,sans-serif}
+.hv2-undo.on{transform:translate(-50%,0);opacity:1}
+.hv2-undo-ic{flex:none;width:26px;height:26px;border-radius:50%;background:#2F7A4C;display:grid;place-items:center}
+.hv2-undo-tx{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.hv2-undo-tx b{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.hv2-undo-tx span{font-size:11.5px;color:#CDB5AC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hv2-undo button{flex:none;appearance:none;border:0;cursor:pointer;height:34px;padding:0 15px;border-radius:999px;background:#F5D594;color:#3A1A1C;font-weight:800;font-size:12.5px}
+.hv2-undo button:active{transform:scale(.96)}
+@media (max-width:599px),(orientation:portrait){ .hv2-undo{bottom:calc(84px + env(safe-area-inset-bottom,0px))} }
+@media (prefers-reduced-motion:reduce){ .hv2-ckspin{animation:none} .hv2-undo{transition:none} }
+
+.hv2-m-hint{color:#B79A90;font-weight:500;margin-left:4px}
+@media (max-width:420px){ .hv2-m-hint{display:none} }

@@ -15945,20 +15945,16 @@ function hv2PaintPlannerState(){
       var col=hv2Col(t.subject), nm=subjectNames[t.subject]||t.subject||'';
       var run=TimerEngine.todoId===t.id, running=run&&TimerEngine.status==='running';
       var meta = t.studyTime ? '<span class="hv2-m-done">'+hv2E(t.studyTime)+' 공부</span>'
-        : run ? '<span class="hv2-m-run">● '+(running?'측정 중':'일시정지')+' · <span id="hv2-row-time">'+formatElapsedMs(getElapsedMs())+'</span></span>'
+        : run ? '<span class="hv2-m-run">● '+(running?'측정 중':'일시정지')+' · <span id="hv2-row-time">'+formatElapsedMs(getElapsedMs())+'</span></span>'+(running?'<span class="hv2-m-hint">· 다 하면 동그라미</span>':'')
         : (t.timerAccumMs>0 ? '<span>'+formatElapsedMs(t.timerAccumMs)+'까지 했어요</span>' : '<span>시작 전</span>');
-      var act='';
-      if (t.status!=='done'){
-        if (run) act='<button type="button" class="hv2-rbtn hv2-rbtn-on" title="'+(running?'일시정지':'다시 시작')+'" aria-label="'+(running?'일시정지':'다시 시작')+'" onclick="togglePause()">'+hv2Ico(running?'pause':'play',15,'#FFF1DE',2.8)+'</button>';
-        else if (locked) act='<button type="button" class="hv2-rbtn hv2-rbtn-lock" title="계획을 제출하면 시작할 수 있어요" aria-label="잠김 - 계획 제출 후 시작" onclick="hv2PreNudge()">'+hv2Ico('lock',15,'#B39C95',2.2)+'</button>';
-        else act='<button type="button" class="hv2-rbtn" title="시작" aria-label="타이머 시작" onclick="startTimerFor(\''+t.id+'\',\''+hv2E(t.subject)+'\',\''+safeTitle+'\')">'+hv2Ico('play',14,'#7B1D1D')+'</button>';
-      }
+      var ck=hv2CkState(t), ckLbl={idle:'시작',run:'완료하기',pause:'이어서 측정',done:'다시 열기'}[ck];
+      if (ck!=='done' && ck!=='run' && locked) ckLbl='계획 제출 후 시작';
       html+='<div class="todo-item hv2-row '+(t.status==='progressing'?'progressing':t.status==='done'?'done':'')+(run?' hv2-row-run':'')+'" data-todo-id="'+t.id+'">'
-        +'<div class="todo-check-hit" onclick="cycleTodoStatus(\''+t.id+'\',\''+(t.status||'none')+'\')" role="checkbox" aria-checked="'+(t.status==='done')+'" title="상태 바꾸기"><div class="todo-check"></div></div>'
+        +'<button type="button" class="todo-check-hit hv2-ck hv2-ck-'+ck+(locked&&ck!=='done'&&ck!=='run'?' hv2-ck-lock':'')+'" onclick="hv2Tap(\''+t.id+'\')" aria-label="'+ckLbl+'" title="'+ckLbl+'"><span class="hv2-ckc">'+hv2CkIco(ck)+'</span></button>'
         +'<span class="hv2-chip" style="--c:'+col[1]+'">'+hv2E(nm)+'</span>'
         +'<div class="hv2-rt"><div class="hv2-rtt">'+hv2E(t.title)+'</div><div class="hv2-rtm">'+meta+'</div></div>'
         +'<button type="button" class="hv2-edit" title="수정" aria-label="수정" onclick="openEditTodoModal(\''+t.id+'\',\''+safeTitle+'\',\''+hv2E(t.subject||'ko')+'\')">'+hv2Ico('edit',14,'#B5A39C',2)+'</button>'
-        +act+'</div>';
+        +'</div>';
     });
     list.innerHTML=html;
     hv2Paint();
@@ -15979,7 +15975,7 @@ function hv2TimerShell(){
   +'<div class="prebox"><span class="pic">'+hv2Ico('lock',28,'#F5D594',2)+'</span><b>계획 제출하면 시작</b><span class="pl" id="hvPreLeft"></span></div>'
   +'</div>'
   +'<div class="ring-legend" id="hvLegend"><span><i class="lg-a"></i>이번 교시 순공</span><span><i class="lg-g"></i>쉰 시간</span><span><i class="lg-p"></i>지금 시각</span></div>'
-  +'<div class="cctl"><div class="title" id="hvTitle">플래너에서 할 일의 ▶를 눌러 시작해요</div>'
+  +'<div class="cctl"><div class="title" id="hvTitle">플래너에서 할 일 앞 동그라미를 눌러 시작해요</div>'
   +'<div class="btns"><button type="button" class="g round" id="hvReset" aria-label="이 할 일 시간을 처음부터" title="처음부터">'+hv2Ico('reset',17,null,2.2)+'</button><button type="button" class="g main" id="hvMain">'+hv2Ico('play',16)+'<span>시작</span></button><button type="button" class="g ok" id="hvDone">'+hv2Ico('check',16,null,3)+'<span>완료</span></button></div>'
   +'<div class="prectl"><div class="ptitle" id="hvPreT">할 일을 적었으면 제출해요 · 제출하면 바로 시작할 수 있어요</div><button type="button" class="ab pri pbig" onclick="openModal(\'modal-submit-planner\')">오늘 계획 제출하기</button></div></div>'
   +'<div class="strip"><div class="drow"><svg class="drop" viewBox="0 0 64 80" aria-hidden="true" id="hvDrop"></svg><div class="dinfo"><div class="dtl">오늘 순공</div><div class="dbig"><b id="hvTot">0:00</b><span id="hvBase"></span></div><div class="dsub" id="hvBaseSub"></div><div class="bubs" id="hvBubs"></div></div></div>'
@@ -16045,7 +16041,7 @@ function hv2Paint(){
   else if (has){ lcls='live off'; ltxt=(nm?nm+' · ':'')+'일시정지'; }
   else if (ph.kind==='meal'){ lcls='live off'; ltxt=ph.block.label; }
   if (live && live.className!==lcls) live.className=lcls; if (lt && lt.textContent!==ltxt) lt.textContent=ltxt;
-  var ttl=document.getElementById('hvTitle'), tx=has?(TimerEngine.title||'진행 중인 할 일'):'플래너에서 할 일의 ▶를 눌러 시작해요';
+  var ttl=document.getElementById('hvTitle'), tx=has?(TimerEngine.title||'진행 중인 할 일'):'플래너에서 할 일 앞 동그라미를 눌러 시작해요';
   if (ttl && ttl.textContent!==tx) ttl.textContent=tx;
   var mb=document.getElementById('hvMain'), mbh=has?(running?hv2Ico('pause',16)+'<span>일시정지</span>':hv2Ico('play',16)+'<span>다시 시작</span>'):hv2Ico('play',16)+'<span>할 일 고르기</span>';
   if (mb && mb.innerHTML!==mbh) mb.innerHTML=mbh;
@@ -16251,7 +16247,7 @@ function hv2BindTimer(){
     if (first) startTimerFor(first.id, first.subject, first.title);
     else { var inp=document.getElementById('hv2-todo-in'); if(inp){ inp.focus(); inp.scrollIntoView({behavior:'smooth',block:'center'}); } }
   };
-  document.getElementById('hvDone').onclick=function(){ if(TimerEngine.todoId) stopTimer().then(function(){ hv2Paint(); }); };
+  document.getElementById('hvDone').onclick=function(){ if(TimerEngine.todoId) hv2Finish(); };
   document.getElementById('hvReset').onclick=function(){ if(TimerEngine.todoId) openModal('modal-reset-confirm'); };
 }
 function hv2MountCoin(){
@@ -16537,7 +16533,7 @@ function hvmBuild(desk){
   el.onclick=function(ev){ if (ev.target.closest('.hvm-b')) return; studentTab(0); };
   el.onkeydown=function(ev){ if ((ev.key==='Enter'||ev.key===' ') && ev.target===el){ ev.preventDefault(); studentTab(0); } };
   el.querySelector('.hvm-pa').onclick=function(){ if (TimerEngine.todoId) togglePause().then(hvmPaint); };
-  var dn=el.querySelector('.hvm-dn'); if (dn) dn.onclick=function(){ if (TimerEngine.todoId) stopTimer().then(hvmPaint); };
+  var dn=el.querySelector('.hvm-dn'); if (dn) dn.onclick=function(){ if (TimerEngine.todoId) hv2Finish().then(hvmPaint); };
   hvmMountCoin(el);
   return el;
 }
@@ -16584,3 +16580,80 @@ setInterval(function(){ try{ hvmPaint(); }catch(e){ console.warn('[미니 타이
   window.studentTab=function(){ var r=_st2.apply(this, arguments); try{ hvmPaint(); }catch(e){} return r; };
   try{ HVM_DESK.addEventListener('change', function(){ try{ hvmPaint(); }catch(e){} }); }catch(e){}
 })();
+
+
+/* ---------------- 플래너 동그라미 = 타이머 스위치 ----------------
+   멈춰 있으면 시작(이어서), 재고 있으면 완료, 완료면 다시 열기. 완료는 확인 창 대신 '되돌리기' 알림 */
+function hv2CkState(t){
+  if (t.status==='done') return 'done';
+  if (TimerEngine.todoId===t.id) return TimerEngine.status==='running' ? 'run' : 'pause';
+  if (t.status==='progressing' || t.timerAccumMs>0) return 'pause';
+  return 'idle';
+}
+function hv2CkIco(ck){
+  if (ck==='done') return hv2Ico('check',13,'#fff',3.2);
+  if (ck==='run') return '<i class="hv2-ckspin" aria-hidden="true"></i>'+hv2Ico('check',12,'#fff',3);
+  return hv2Ico('play',10,'currentColor');
+}
+var HV2_TAP_BUSY=false;
+function hv2TodoById(id){ return (HV2.todos||[]).filter(function(x){ return x.id===id; })[0]; }
+function hv2ParseHMS(s){ var m=String(s||'').match(/^(\d+):(\d{2}):(\d{2})$/); return m ? ((+m[1])*3600+(+m[2])*60+(+m[3]))*1000 : 0; }
+window.hv2Tap = async function(id){
+  var t=hv2TodoById(id); if(!t || HV2_TAP_BUSY) return;
+  HV2_TAP_BUSY=true;
+  try{
+    var cur=TimerEngine.todoId===id;
+    if (t.status==='done'){ await hv2Reopen(t, false); return; }
+    if (cur && TimerEngine.status==='running'){ await hv2Finish(); return; }
+    if (cur){ await togglePause(); return; }
+    if (hv2IsLocked()){ hv2PreNudge(); return; }
+    await hv2StartQuiet(t);
+  } finally { HV2_TAP_BUSY=false; }
+};
+/* 다른 할 일을 재고 있으면 확인 창 없이 그건 일시정지하고 새 할 일 시작 */
+async function hv2StartQuiet(t){
+  var prev = (TimerEngine.todoId && TimerEngine.status==='running') ? (TimerEngine.title||'진행 중인 할 일') : null;
+  var _cf=window.confirm; window.confirm=function(){ return true; };
+  try{ await startTimerFor(t.id, t.subject||'', t.title||''); } finally { window.confirm=_cf; }
+  if (TimerEngine.todoId===t.id && t.status!=='progressing'){
+    t.status='progressing'; updateDoc(doc(db,'todos',t.id),{status:'progressing'}).catch(function(){});
+  }
+  if (prev) hv2ToastPlain('"'+prev+'"은(는) 일시정지했어요');
+  try{ loadTodos(); }catch(e){}
+  hv2RenderTodosAgain(); hv2Paint();
+}
+/* 완료: 확인 창 없이 바로 기록하고 몇 초간 되돌리기 제공 */
+window.hv2Finish = async function(){
+  if (!TimerEngine.todoId) return;
+  if (HV2.ask && HV2.ask.kind==='retro'){ return stopTimer(); }  // 쉬는 시간 질문부터 (기존 안내)
+  var id=TimerEngine.todoId, title=TimerEngine.title||'할 일', subject=TimerEngine.subject||'';
+  var totalMs=getElapsedMs(), txt=formatElapsedMs(totalMs);
+  if (timerInterval){ clearInterval(timerInterval); timerInterval=null; }
+  _stopAutoSave();
+  await finalizeTimer(false, totalMs, txt);
+  var t=hv2TodoById(id); if (t){ t.status='done'; t.studyTime=txt; }
+  try{ loadTodos(); }catch(e){}
+  hv2RenderTodosAgain(); hv2Paint();
+  hv2Undo(title, txt, function(){ hv2Reopen({id:id, title:title, subject:subject, studyTime:txt}, true, totalMs); });
+};
+/* 완료 취소(다시 열기): 기록된 시간을 그대로 이어서. resume이면 바로 다시 측정 */
+async function hv2Reopen(t, resume, ms){
+  if (typeof ms!=='number') ms=hv2ParseHMS(t.studyTime);
+  try{
+    await updateDoc(doc(db,'todos',t.id), { status:'progressing', studyTime:deleteField(), completedAt:deleteField(),
+      timerSchemaVersion:TIMER_SCHEMA_VERSION, timerAccumMs:ms, timerStartedAtMs:null, timerRunning:false });
+  }catch(e){ alert('다시 열지 못했어요. 인터넷 연결을 확인해 주세요.'); return; }
+  var x=hv2TodoById(t.id); if (x){ x.status='progressing'; delete x.studyTime; x.timerAccumMs=ms; }
+  if (resume && !(TimerEngine.todoId && TimerEngine.status==='running')) await hv2StartQuiet(x||t);
+  try{ loadTodos(); }catch(e){}
+  hv2RenderTodosAgain(); hv2Paint();
+}
+function hv2Undo(title, txt, onUndo){
+  var old=document.getElementById('hv2Undo'); if (old) old.remove();
+  var el=document.createElement('div'); el.id='hv2Undo'; el.className='hv2-undo'; el.setAttribute('role','status');
+  el.innerHTML='<span class="hv2-undo-ic">'+hv2Ico('check',13,'#fff',3.2)+'</span><span class="hv2-undo-tx"><b>끝냈어요 · '+hv2E(txt)+'</b><span>'+hv2E(title)+'</span></span><button type="button">되돌리기</button>';
+  el.querySelector('button').onclick=function(){ el.remove(); onUndo(); };
+  document.body.appendChild(el);
+  requestAnimationFrame(function(){ el.classList.add('on'); });
+  setTimeout(function(){ el.classList.remove('on'); setTimeout(function(){ if(el.parentNode) el.remove(); }, 300); }, 6000);
+}
