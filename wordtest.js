@@ -1088,7 +1088,17 @@
   WT.myTodayCount = function () { var t = todayTasks(); return t.re.length + t.rest.length; };
 
   /* -------------------------------------------------------- 홈: 오늘의 플래너 맨 위 고정 (2안) */
+  /* 홈에는 특별 카드 대신 '오늘 할 일'에 같은 모양의 할 일로 자동 추가 (자세한 건 시험 탭) */
   WT.studentHomePin = function (el) {
+    if (el) el.innerHTML = '';
+    loadMine(true).then(function () {
+      var t = todayTasks(), items = [];
+      t.re.concat(t.rest).forEach(function (a) { items.push({ key: 'wt_' + a.id, title: '단어 Test · ' + a.title + (a.kind === 'retest' ? ' (재시험)' : ''), subject: 'en', done: false, open: { wt: a.id } }); });
+      t.passed.forEach(function (a) { items.push({ key: 'wt_' + a.id, title: '단어 Test · ' + a.title + (a.kind === 'retest' ? ' (재시험)' : ''), subject: 'en', done: true, open: { wt: a.id } }); });
+      if (window.mpAutoTodos) window.mpAutoTodos('wt', items);
+    }).catch(function (e) { console.warn('[wordtest] auto todos', e); });
+  };
+  WT.studentHomePinLegacy = function (el) {
     if (!el) return;
     el.classList.add('wt');
     loadMine(true).then(function () {

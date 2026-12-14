@@ -15952,8 +15952,9 @@ function hv2PaintPlannerState(){
       html+='<div class="todo-item hv2-row '+(t.status==='progressing'?'progressing':t.status==='done'?'done':'')+(run?' hv2-row-run':'')+'" data-todo-id="'+t.id+'">'
         +'<button type="button" class="todo-check-hit hv2-ck hv2-ck-'+ck+(locked&&ck!=='done'&&ck!=='run'?' hv2-ck-lock':'')+'" onclick="hv2Tap(\''+t.id+'\')" aria-label="'+ckLbl+'" title="'+ckLbl+'"><span class="hv2-ckc">'+hv2CkIco(ck)+'</span></button>'
         +'<span class="hv2-chip" style="--c:'+col[1]+'">'+hv2E(nm)+'</span>'
-        +'<div class="hv2-rt"><div class="hv2-rtt">'+hv2E(t.title)+'</div><div class="hv2-rtm">'+meta+'</div></div>'
-        +'<button type="button" class="hv2-edit" title="수정" aria-label="수정" onclick="openEditTodoModal(\''+t.id+'\',\''+safeTitle+'\',\''+hv2E(t.subject||'ko')+'\')">'+hv2Ico('edit',14,'#B5A39C',2)+'</button>'
+        +(t.autoKey?'<div class="hv2-rt hv2-rt-open" role="button" tabindex="0" onclick="mpAutoOpen(\''+t.id+'\')">':'<div class="hv2-rt">')+'<div class="hv2-rtt">'+hv2E(t.title)+'</div><div class="hv2-rtm">'+meta+'</div></div>'
+        +(t.autoKey?'<button type="button" class="hv2-edit hv2-open" title="'+(t.status==='done'?'다시 보기':'열기')+'" aria-label="'+hv2E(t.title)+' 열기" onclick="mpAutoOpen(\''+t.id+'\')">'+hv2Ico('chev',15,'#9C7A4E',2.4)+'</button>'
+          :'<button type="button" class="hv2-edit" title="수정" aria-label="수정" onclick="openEditTodoModal(\''+t.id+'\',\''+safeTitle+'\',\''+hv2E(t.subject||'ko')+'\')">'+hv2Ico('edit',14,'#B5A39C',2)+'</button>')
         +'</div>';
     });
     list.innerHTML=html;
@@ -16701,10 +16702,11 @@ function dfApi(action, body){
 
 /* ---------- 학생 홈: 플래너 위 오늘의 Daily Finale ---------- */
 function dfHomeRender(){
-  var pin=document.getElementById('df-home-pin');
+  var old=document.getElementById('df-home-pin'); if (old) old.remove();
+  var pin=document.getElementById('df-exam-sec');
   if (!pin){
-    var wt=document.getElementById('wt-home-pin'); if(!wt) return;
-    pin=document.createElement('div'); pin.id='df-home-pin'; wt.parentNode.insertBefore(pin, wt);
+    var wt=document.getElementById('wt-exam-sec'); if(!wt) return;
+    pin=document.createElement('div'); pin.id='df-exam-sec'; wt.parentNode.insertBefore(pin, wt);
   }
   if (!currentProfile || currentProfile.role!=='student') { pin.innerHTML=''; return; }
   var h=DF.home;
@@ -16732,11 +16734,11 @@ function dfHomeRender(){
 }
 function dfHomeLoad(){
   if (!currentProfile || currentProfile.role!=='student') return;
-  dfApi('home').then(function(h){ DF.home=h; dfHomeRender(); }).catch(function(){});
+  dfApi('home').then(function(h){ DF.home=h; dfHomeRender(); dfSyncTodos(h); }).catch(function(){});
 }
 (function(){
   var _st3=window.studentTab;
-  window.studentTab=function(i){ var r=_st3.apply(this, arguments); if (i===0) setTimeout(function(){ if (DF.home) dfHomeRender(); dfHomeLoad(); }, 300); return r; };
+  window.studentTab=function(i){ var r=_st3.apply(this, arguments); if (i===0||i===4) setTimeout(function(){ if (DF.home) dfHomeRender(); dfHomeLoad(); }, 300); return r; };
 })();
 
 /* ---------- Day 화면 ---------- */
@@ -16792,7 +16794,8 @@ function dfLinkPlanner(){
     var r=DF.cur.r; if (r.kind==='day' && r.date!==getPlannerDate()) return;
     if (r.kind==='as') return;
     var title= r.kind==='kc' ? 'Daily Finale 핵심 기출 '+r.k : r.kind==='bg' ? 'Daily Finale 보강북 '+r.local : r.kind==='rv' ? 'Daily Finale 복습 '+Number(String(r.week).slice(1))+'주차 '+r.day+'요일' : 'Daily Finale '+Number(r.week.slice(1))+'주차 '+r.day+'요일';
-    var ex=(HV2.todos||[]).filter(function(t){ return t.dfKey===dfSubKey(r) || t.title===title; })[0];
+    var ak=r.kind==='day'?'df_'+r.grade+'_'+r.week+'_'+r.dIdx:null;
+    var ex=(HV2.todos||[]).filter(function(t){ return (ak&&t.autoKey===ak) || t.dfKey===dfSubKey(r) || t.title===title; })[0];
     var go=function(t){ if (TimerEngine.todoId===t.id && TimerEngine.status==='running') return; if (t.status==='done') return; if (hv2IsLocked()) return; hv2StartQuiet(t); };
     if (ex) { go(ex); return; }
     addDoc(collection(db,'todos'),{uid:currentUser.uid,title:title,subject:'ko',status:'none',studyTime:null,certified:false,date:getPlannerDate(),branch:getBranch(),dfKey:dfSubKey(r),createdAt:serverTimestamp()}).then(function(ref){
@@ -16803,7 +16806,8 @@ function dfLinkPlanner(){
 function dfFinishPlanner(){
   try{
     var r=DF.cur && DF.cur.r; if(!r) return;
-    var t=(HV2.todos||[]).filter(function(x){ return x.dfKey===dfSubKey(r); })[0];
+    var ak=r.kind==='day'?'df_'+r.grade+'_'+r.week+'_'+r.dIdx:null;
+    var t=(HV2.todos||[]).filter(function(x){ return x.dfKey===dfSubKey(r) || (ak&&x.autoKey===ak); })[0];
     if (t && TimerEngine.todoId===t.id) hv2Finish();
   }catch(e){}
 }
@@ -17041,16 +17045,18 @@ function dftIcon(){ return '<svg width="20" height="20" viewBox="0 0 24 24" fill
   window.buildTeacherTabs=function(isMaster){
     var r=_bt2.apply(this, arguments);
     var ref=document.getElementById('tnav-15')||document.getElementById('tnav-1'), refS=document.getElementById('tsb-15')||document.getElementById('tsb-1');
-    if (ref && !document.getElementById('tnav-16')){ var a=document.createElement('div'); a.className='teacher-nav-item'; a.id='tnav-16'; a.dataset.idx='16'; a.setAttribute('onclick','teacherTab(16)'); a.innerHTML=dftIcon()+'<span>Daily Finale</span>'; ref.parentNode.insertBefore(a, ref.nextSibling); }
-    if (refS && !document.getElementById('tsb-16')){ var b=document.createElement('div'); b.className='dt-sb-item'; b.id='tsb-16'; b.dataset.idx='16'; b.setAttribute('onclick','teacherTab(16)'); b.innerHTML=dftIcon()+'<span class="dt-sb-item-label">독서</span>'; refS.parentNode.insertBefore(b, refS.nextSibling); }
+    if (false && ref && !document.getElementById('tnav-16')){ var a=document.createElement('div'); a.className='teacher-nav-item'; a.id='tnav-16'; a.dataset.idx='16'; a.setAttribute('onclick','teacherTab(16)'); a.innerHTML=dftIcon()+'<span>Daily Finale</span>'; ref.parentNode.insertBefore(a, ref.nextSibling); }
+    if (false && refS && !document.getElementById('tsb-16')){ var b=document.createElement('div'); b.className='dt-sb-item'; b.id='tsb-16'; b.dataset.idx='16'; b.setAttribute('onclick','teacherTab(16)'); b.innerHTML=dftIcon()+'<span class="dt-sb-item-label">독서</span>'; refS.parentNode.insertBefore(b, refS.nextSibling); }
     return r;
   };
   var _rt2=window.renderTeacher;
   window.renderTeacher=function(i){
+    if (i===7){ var rr=_rt2.apply(this, arguments); dfxSwitchMount('exam'); return rr; }
     if (i!==16) return _rt2.apply(this, arguments);
     _teacherRenderGen++;
+    dfxNavActive();
     var c=document.getElementById('teacher-content');
-    c.innerHTML='<div class="dt-header dt-only"><div><div class="dt-header-title">Daily Finale 독서</div><div class="dt-header-sub">오늘 제출 · 교정 현황 · 서술형 채점 파일 주고받기</div></div></div><div class="teacher-content-inner dft" id="dft"><div class="hv2-muted">불러오는 중...</div></div>';
+    c.innerHTML='<div class="dt-header dt-only"><div><div class="dt-header-title">시험관리</div></div></div>'+dfxSwitch('df')+'<div class="teacher-content-inner dft" id="dft"><div class="hv2-muted">불러오는 중...</div></div>';
     dftLoad();
   };
 })();
@@ -17393,3 +17399,57 @@ window.dftAsCreate=function(){
 };
 window.dftAsPublish=function(id){ dfApi('asPublish',{id:id, close:true}).then(function(r){ dfToast('결과를 공개했어요 · 성적 '+r.n+'건 저장'); dftLoad(); }).catch(function(e){ dfToast(e.message); }); };
 window.dftAsDelete=function(id){ dfApi('asDelete',{id:id}).then(function(){ dfToast('지웠어요'); dftLoad(); }).catch(function(e){ dfToast(e.message); }); };
+
+/* 시험관리 안의 [시험 | Daily Finale 독서] 전환 — 독서는 사이드바에 따로 두지 않음 */
+function dfxSwitch(on){
+  return '<div class="dfx-sw" role="tablist" aria-label="시험관리 보기"><button type="button" role="tab" aria-selected="'+(on==='exam')+'" class="'+(on==='exam'?'on':'')+'" onclick="teacherTab(7)">시험</button><button type="button" role="tab" aria-selected="'+(on==='df')+'" class="'+(on==='df'?'on':'')+'" onclick="teacherTab(16)">Daily Finale 독서</button></div>';
+}
+function dfxNavActive(){
+  document.querySelectorAll('.teacher-nav-item,.dt-sb-item[id^="tsb-"]').forEach(function(t){ t.classList.toggle('active', t.dataset.idx!=null && +t.dataset.idx===7); });
+}
+function dfxSwitchMount(on){
+  var c=document.getElementById('teacher-content'); if(!c || c.querySelector('.dfx-sw')) return;
+  var w=document.createElement('div'); w.innerHTML=dfxSwitch(on);
+  var hd=c.querySelector('.dt-header'); if (hd && hd.nextSibling) c.insertBefore(w.firstChild, hd.nextSibling); else c.insertBefore(w.firstChild, c.firstChild);
+}
+
+/* ---------- 오늘 할 일 자동 추가 (Daily Finale · 단어 Test) — 다른 할 일과 같은 모양 ---------- */
+window.mpAutoTodos=function(src, items){
+  try{
+    if (!currentUser || !currentProfile || currentProfile.role!=='student') return;
+    var date=getPlannerDate(), uid=currentUser.uid, jobs=[];
+    items.forEach(function(it){
+      var id=(uid+'_'+date+'_'+it.key).replace(/[\/#\[\]\.\s]/g,'-');
+      var ref=doc(db,'todos',id);
+      jobs.push(getDoc(ref).then(function(d){
+        if (!d.exists()){
+          return setDoc(ref,{uid:uid,title:it.title,subject:it.subject||'ko',status:it.done?'done':'none',studyTime:null,certified:false,date:date,branch:getBranch(),autoKey:it.key,autoSrc:src,autoOpen:it.open||null,createdAt:serverTimestamp()}).then(function(){ return 1; });
+        }
+        var x=d.data();
+        if (it.done && x.status!=='done'){
+          if (TimerEngine.todoId===id){ try{ hv2Finish(); }catch(e){} return 1; }
+          return updateDoc(ref,{status:'done'}).then(function(){ return 1; });
+        }
+        return 0;
+      }).catch(function(){ return 0; }));
+    });
+    Promise.all(jobs).then(function(r){ if (r.some(Boolean)) { try{ loadTodos(); }catch(e){} } });
+  }catch(e){ console.warn('[auto todos]', e); }
+};
+function dfSyncTodos(h){
+  if (!h || !h.grade) return;
+  var items=[];
+  if (h.hasBook && !h.onBreak && !h.before && h.dIdx>=0 && h.dIdx<=5){
+    var d=h.days[h.dIdx];
+    if (d && d.qcount) items.push({key:'df_'+h.grade+'_W'+(h.week<10?'0':'')+h.week+'_'+h.dIdx, title:'Daily Finale '+h.week+'주차 '+d.day+'요일', subject:'ko', done:d.status==='corrected', open:{df:[h.grade,h.week,h.dIdx]}});
+  }
+  (h.assess||[]).forEach(function(a){ if (a.open || a.status!=='none') items.push({key:'dfas_'+a.id, title:'Daily Finale '+(a.type||'평가'), subject:'ko', done:a.status==='submitted', open:{as:a.id}}); });
+  if (items.length) mpAutoTodos('df', items);
+}
+window.mpAutoOpen=function(id){
+  var t=(HV2.todos||[]).filter(function(x){ return x.id===id; })[0]; if(!t) return;
+  var o=t.autoOpen||{};
+  if (o.df) return dfOpen(o.df[0], o.df[1], o.df[2]);
+  if (o.as) return dfOpenTask({kind:'as', id:o.as});
+  if (o.wt && window.WT && WT.startTest) return WT.startTest(o.wt);
+};

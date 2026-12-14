@@ -720,3 +720,11 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .dft-t.dft-ast{min-width:0;width:100%}
 .dft-pxin::placeholder{letter-spacing:0;font-size:15px;font-weight:500;color:#B0A0A0}
 .dft-pxin:focus{outline:none;border-color:#7B1D1D;box-shadow:0 0 0 3px rgba(123,29,29,.12)}
+.dfx-sw{display:inline-flex;gap:4px;padding:4px;margin:14px 0 0 24px;border-radius:14px;background:#F1EAE0;align-self:flex-start}
+.dfx-sw button{height:34px;padding:0 16px;border:0;border-radius:10px;background:transparent;color:#6B5646;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.dfx-sw button.on{background:#fff;color:#7B1D1D;box-shadow:0 1px 3px rgba(42,26,20,.12)}
+@media (max-width:768px){.dfx-sw{margin:10px 16px 0}}
+.hv2-rt-open{cursor:pointer}
+.hv2-open{opacity:1}
+#df-exam-sec{margin-bottom:12px}
+#df-exam-sec .dfh{margin:0}
