@@ -15720,7 +15720,7 @@ function hv2ShiftDate(dateStr, days){ var p=dateStr.split('-'); var d=new Date(D
 var HV2_DOW=['일','월','화','수','목','금','토'];
 function hv2Dow(dateStr){ var p=dateStr.split('-'); return HV2_DOW[new Date(Date.UTC(+p[0],+p[1]-1,+p[2])).getUTCDay()]; }
 function hv2Ico(name, size, color, sw){
-  var P={play:'<path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/>',pause:'<path d="M8 5v14M16 5v14"/>',check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',reset:'<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',plus:'<path d="M12 5v14M5 12h14"/>',edit:'<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/>',chat:'<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',send:'<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>',chev:'<path d="M9 6l6 6-6 6"/>',chevL:'<path d="M15 6l-6 6 6 6"/>',down:'<path d="M6 9l6 6 6-6"/>',lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',cal:'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/>',x:'<path d="M7 7l10 10M17 7L7 17"/>',search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'};
+  var P={play:'<path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/>',pause:'<path d="M8 5v14M16 5v14"/>',check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',reset:'<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',plus:'<path d="M12 5v14M5 12h14"/>',edit:'<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/>',chat:'<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',send:'<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>',chev:'<path d="M9 6l6 6-6 6"/>',chevL:'<path d="M15 6l-6 6 6 6"/>',down:'<path d="M6 9l6 6 6-6"/>',lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',cal:'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/>',x:'<path d="M7 7l10 10M17 7L7 17"/>',search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',star:'<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>'};
   return '<svg width="'+(size||16)+'" height="'+(size||16)+'" viewBox="0 0 24 24" fill="none" stroke="'+(color||'currentColor')+'" stroke-width="'+(sw||2.4)+'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(P[name]||'')+'</svg>';
 }
 /* 입체 알약 버튼 (키캡) — kind: off | burg | done */
@@ -16759,8 +16759,8 @@ window.dfOpenTask=function(t){
   var s=dfShell();
   s.innerHTML='<div class="dfs-in"><div class="dfs-load">'+hv2Ico('reset',18)+' 불러오는 중...</div></div>';
   s.classList.add('on'); document.documentElement.classList.add('df-lock');
-  dfApi('day',t).then(function(r){
-    DF.cur={r:r, form:dfLoadDraft(r), step: r.sub && r.sub.status!=='started' ? (r.sub.status==='corrected'?'done':'fix') : 'answer', fix:{}};
+  Promise.all([dfApi('day',t), dfPagesLoad()]).then(function(rr){ var r=rr[0];
+    DF.cur={r:r, form:dfLoadDraft(r), step: r.sub && r.sub.status!=='started' ? (r.sub.status==='corrected'?'done':'fix') : 'answer', fix:{}, open:null};
     dfTimersLoad();
     dfRender();
   }).catch(function(e){ s.innerHTML='<div class="dfs-in">'+dfTop(grade, week, dIdx, t.local?('보강북 '+t.local):null)+'<div class="dfs-msg">'+dfE(e.message)+'</div></div>'; });
@@ -16817,9 +16817,10 @@ function dfRender(){
   var s=document.getElementById('df-screen'); if(!s||!DF.cur) return;
   var c=DF.cur, r=c.r, y=s.querySelector('.dfs-scroll'), keep=y?y.scrollTop:0;
   s.style.setProperty('--dfa', {고1:'#8B5A1F',고2:'#22355E',고3:'#7B1D1D'}[r.grade]||'#7B1D1D'); s.style.setProperty('--dfa2', {고1:'#B98336',고2:'#3E5A8F',고3:'#B5463F'}[r.grade]||'#B5463F');
-  var h='<div class="dfs-in">'+dfTop(r.grade, r.week, r.dIdx, r.kind!=='day'?r.label:null)+'<div class="dfs-scroll">';
+  var h='<div class="dfs-in'+(r.kind==='day'?' dfs-wide':'')+'">'+dfTop(r.grade, r.week, r.dIdx, r.kind!=='day'?r.label:(r.kind==='day'&&DF.pages?dfDayLabel(r):null))+'<div class="dfs-scroll">';
   if (!r.ready) h+='<div class="dfs-msg">아직 이 권('+dfE(r.grade)+' '+Number(String(r.week).slice(1))+'주차)이 앱에 등록되지 않았어요.<br>선생님께 알려 주세요.</div>';
   else if (!r.book) h+='<div class="dfs-msg">'+r.day+'요일에는 제출할 문항이 없어요.</div>';
+  else if (r.kind==='day' && !r.future) { h+=dfFlow(r); }
   else {
     h+=dfHero(r);
     if (r.kind==='as') h+=dfAsBody(r);
@@ -16915,8 +16916,9 @@ function dfMissing(r){
 }
 window.dfPick=function(no,k){ var f=DF.cur.form; f.mcq[no]= k? {c:k} : {u:true}; DF.cur.confirm=false; dfSaveDraft(); dfRender(); };
 window.dfTpl=function(pid,t){ var f=DF.cur.form; f.core[pid]=Object.assign({},f.core[pid],{t:t}); dfSaveDraft(); dfRender(); };
-window.dfCoreTx=function(pid,v){ var f=DF.cur.form; f.core[pid]=Object.assign({},f.core[pid],{x:v}); dfSaveDraft(); var m=document.querySelector('.dfs-miss'); if(m){ var mm=dfMissing(DF.cur.r); m.textContent=mm.length?'남은 것: '+mm.join(' · '):'다 채웠어요. 제출하면 바로 채점돼요'; m.classList.toggle('dfs-ready',!mm.length); var bt=document.querySelector('.dfs-sub .dfs-wide'); if(bt) bt.disabled=!!mm.length; } };
-window.dfSp=function(pid){ var f=DF.cur.form; if (f.sp!==pid){ f.sp=pid; f.roles={}; } dfSaveDraft(); dfRender(); };
+window.dfCoreTx=function(pid,v){ var f=DF.cur.form; f.core[pid]=Object.assign({},f.core[pid],{x:v}); dfSaveDraft();
+  var go=document.querySelector('.dfa-go[data-pids]'); if (go){ var ok=true; go.getAttribute('data-pids').split('|').forEach(function(id){ var p=DF.cur.r.book.passages.filter(function(q){ return q.pid===id; })[0]; if(!p) return; p.nos.forEach(function(no){ var a=f.mcq[no]; if(!a||(!a.c&&!a.u)) ok=false; }); var c=f.core[id]; if(!c||!c.t||!(c.x||'').trim()) ok=false; }); go.disabled=!ok; var hn=go.nextElementSibling; if(hn&&hn.classList.contains('dfa-hint')) hn.hidden=ok; return; } var m=document.querySelector('.dfs-miss'); if(m){ var mm=dfMissing(DF.cur.r); m.textContent=mm.length?'남은 것: '+mm.join(' · '):'다 채웠어요. 제출하면 바로 채점돼요'; m.classList.toggle('dfs-ready',!mm.length); var bt=document.querySelector('.dfs-sub .dfs-wide'); if(bt) bt.disabled=!!mm.length; } };
+window.dfSp=function(pid){ var f=DF.cur.form; if (f.sp!==pid){ f.sp=pid; f.roles={}; f.sums={}; } dfSaveDraft(); dfRender(); };
 window.dfRole=function(n,ro){ DF.cur.form.roles[n]=ro; dfSaveDraft(); dfRender(); };
 window.dfSubmit=function(){
   var c=DF.cur, r=c.r, f=c.form; if (c.busy) return; c.busy=true;
@@ -16925,13 +16927,14 @@ window.dfSubmit=function(){
   var times={}; r.book.passages.forEach(function(p){ var t=dfTimeOf(p.pid); if(t>0) times[p.pid]=t; });
   var body={kind:r.kind||'day', grade:r.grade, week:r.week, dIdx:r.dIdx, local:r.local, season:r.season, pid:r.pid, id:r.id, book:r.bookName, k:r.k, mcq:mcq, times:times,
     core:r.core? r.book.passages.map(function(p){ var x=f.core[p.pid]||{}; return {pid:p.pid, template:x.t||null, text:x.x||''}; }) : [],
-    structure: r.structure && f.sp ? {pid:f.sp, roles:f.roles} : null, clientSubId: dfSubKey(r)+'_'+Date.now()};
+    structure: r.kind!=='day' && r.structure && f.sp ? {pid:f.sp, roles:f.roles} : null, clientSubId: dfSubKey(r)+'_'+Date.now(), lab:f.lab||null, timedMs:f.timedMs||null};
+  if (r.kind==='day' && f.timedMs){ var nq=0; r.book.passages.forEach(function(p){ nq+=p.nos.length; }); r.book.passages.forEach(function(p){ body.times[p.pid]=Math.round(f.timedMs*p.nos.length/nq); }); }
   var btn=document.querySelector('.dfs-cbtn .dfs-b1'); if(btn){ btn.disabled=true; btn.textContent='채점 중...'; }
   dfApi('submit', body).then(function(j){
-    r.sub=j.sub; c.step=r.kind==='as'?'done':'fix'; c.confirm=false; c.busy=false;
+    r.sub=j.sub; c.step=r.kind==='as'?'done':'fix'; c.confirm=false; c.busy=false; c.open=null;
     try{ localStorage.removeItem('df_draft_'+dfSubKey(r)); }catch(e){}
     dfFinishPlanner(); dfRender();
-    var y=document.querySelector('.dfs-scroll'); if(y) y.scrollTop=0;
+    if (r.kind==='day') dfaScrollOpen(); else { var y=document.querySelector('.dfs-scroll'); if(y) y.scrollTop=0; }
   }).catch(function(e){ c.busy=false; c.confirm=false; dfRender(); dfToast(e.message); });
 };
 function dfToast(m){ try{ mpToast(m); }catch(e){ alert(m); } }
@@ -17033,7 +17036,8 @@ window.dfCorrect=function(){
   var c=DF.cur, s=c.r.sub, fix=c.fix; if(c.busy) return; c.busy=true;
   var items=(s.mcq||[]).filter(function(m){ return !m.correct; }).map(function(m){ var x=fix[m.no]||{}; return {no:m.no, code:x.code||null, lines:dfParseLines(x.lines)}; });
   var wr=fix._wr&&fix._wr.no?{no:Number(fix._wr.no), judge:fix._wr.judge||'', evidence:fix._wr.evidence||'', rule:fix._wr.rule||''}:null;
-  dfApi('correct',{id:s.id, items:items, wrongRule:wr}).then(function(j){ c.r.sub=j.sub; c.step='done'; c.busy=false; dfRender(); var y=document.querySelector('.dfs-scroll'); if(y) y.scrollTop=0; })
+  if (c.r.kind==='day') wr=null;
+  dfApi('correct',{id:s.id, items:items, wrongRule:wr}).then(function(j){ c.r.sub=j.sub; c.step='done'; c.busy=false; c.open=null; dfRender(); if (c.r.kind==='day') dfaScrollOpen(); else { var y=document.querySelector('.dfs-scroll'); if(y) y.scrollTop=0; } })
     .catch(function(e){ c.busy=false; dfToast(e.message); });
 };
 
@@ -17194,6 +17198,11 @@ function dfReportHtml(r, staff){
       +(r.rx.comment?'<p class="dfr-p dfr-cm">'+dfE(r.rx.comment)+'</p>':'')
       +(r.rx.items||[]).map(function(it){ return '<div class="dfr-rx"><span class="dfh-rk dfh-rk-'+it.kind+'">'+({rv:'복습',bg:'보강',card:'카드'}[it.kind]||'')+'</span><div><b>'+dfE(it.label)+'</b><span>'+dfE(it.why||'')+'</span></div></div>'; }).join('')+'</section>';
   } else h+='<div class="dfs-note">다음 주 처방은 일요일 밤에 선생님이 확인해서 보내요.</div>';
+  var wk=r.weekly||{};
+  h+='<section class="dfs-card"><div class="dfs-ct">다음 주에 고칠 규칙 1개 <em>책 주간 리뷰 3번</em></div>'
+    +(staff?'<p class="dfr-p'+(wk.nextRule?' dfr-cm':'')+'">'+(wk.nextRule?dfE(wk.nextRule):'아직 쓰지 않았어요')+'</p>'+(wk.ruleCheck?'<p class="dfr-p" style="margin-top:6px;color:#8A7766;font-size:12px">지난주 규칙 점검 · '+({all:'매번 지켰다',half:'절반쯤',few:'거의 못 지켰다'}[wk.ruleCheck])+'</p>':'')
+      :'<div class="dfs-cs" style="margin-bottom:8px">가장 많이 나온 오류 코드를 보고, 다음 주 내내 지킬 판단 규칙을 한 문장으로 써요. 다음 주 Day 화면 맨 위에 떠요.</div><textarea id="dfr-rule" class="dfr-ta" rows="2" maxlength="160" placeholder="예) 문항을 보기 전에 중심 화제에 ○ 하고 핵심 한 줄부터 쓴다">'+dfE(wk.nextRule||'')+'</textarea><button type="button" class="dfs-b1 dfs-wide" style="margin-top:8px" onclick="dfSaveRule(\''+r.week+'\')">규칙 저장</button>')
+    +'</section>';
   h+='</div></div>';
   return h;
 }
@@ -17453,3 +17462,256 @@ window.mpAutoOpen=function(id){
   if (o.as) return dfOpenTask({kind:'as', id:o.as});
   if (o.wt && window.WT && WT.startTest) return WT.startTest(o.wt);
 };
+
+/* ======================================================================
+   Daily Finale · 단계형 학습 화면 (책을 따라가며 앱에서 한 단계씩)
+   ─ 쪽 번호·이번 주 목표: data/df-pages.json (교재 조판에서 뽑음)
+   ─ 금·토(제한 시간)는 집중 타이머 화면으로 한 번에 풀기
+   ====================================================================== */
+function dfPagesLoad(){
+  if (DF.pages) return Promise.resolve(DF.pages);
+  return fetch('/data/df-pages.json?v=1').then(function(r){ return r.json(); }).then(function(j){ DF.pages=j; return j; }).catch(function(){ DF.pages={books:{}}; return DF.pages; });
+}
+function dfBookPg(r){ var b=DF.pages&&DF.pages.books&&DF.pages.books[r.grade+'_'+r.week]; return b||null; }
+function dfDayLabel(r){ var b=dfBookPg(r); return Number(String(r.week).slice(1))+'주차 '+r.day+'요일'+(b&&b.rname?' · '+b.rname.split(' · ')[0]:''); }
+function dfPgRange(a,b){ return b&&b-1>a ? '책 '+a+'–'+(b-1)+'쪽' : '책 '+a+'쪽'; }
+function dfSteps(r){
+  var b=dfBookPg(r), dm=b&&b.days?b.days[r.day]:null, f=DF.cur.form, s=r.sub, steps=[];
+  var ps=r.book.passages, pg=dm?dm.pages:[], off=dm&&dm.lab?1:0, timed=dm?dm.timed:(r.dIdx>=4);
+  var nos=function(p){ return p.nos[0]+'~'+p.nos[p.nos.length-1]+'번'; };
+  var subj=function(i){ return dm&&dm.subjects&&dm.subjects[i]?dm.subjects[i][0]+' · ':''; };
+  if (dm && dm.lab) steps.push({id:'lab', t:'Reading LAB 시범 읽기', sub:dfPgRange(pg[0],pg[1])+' · 연습 칸 → 풀이 비교', done:!!(f.lab||s)});
+  if (timed){
+    steps.push({id:'test', t:'시간 재고 한 번에 풀기', sub:(pg[off]?dfPgRange(pg[off],pg[pg.length-1]):'')+' · 제한 '+(dm?dm.limit:'')+'분', done:!!(f.tdone||s)});
+    steps.push({id:'enter', t:'답 · 핵심 한 줄 옮기기', sub:'1~'+ps.reduce(function(n,p){ return n+p.nos.length; },0)+'번 · 지문마다 한 줄', done:!!(dfEntered(r)||s)});
+  } else {
+    ps.forEach(function(p,i){ steps.push({id:'p'+i, pid:p.pid, t:'지문 '+(i+1)+' 풀기', sub:(pg[off+i]?dfPgRange(pg[off+i],pg[off+i+1]):'')+' · '+subj(i)+nos(p), done:!!(f.pdone&&f.pdone[p.pid]||s)}); });
+  }
+  steps.push({id:'submit', t:'답 제출하고 채점받기', sub:'제출하면 바로 채점돼요', done:!!s});
+  var wrong=s?(s.mcq||[]).filter(function(m){ return !m.correct; }).length:null;
+  steps.push({id:'fix', t:'채점 결과 · 틀린 문항 교정', sub:s?(wrong?'틀리거나 모름 '+wrong+'문항 · 오류 코드와 근거 줄':'모두 맞혔어요'):'오류 코드 · 근거 줄', done:!!(s&&s.status==='corrected')});
+  steps.push({id:'struct', t:'구조 정리 · 하루 한 지문', sub:(pg.length?'책 '+pg[pg.length-1]+'쪽 · ':'')+'문단 역할과 한 줄 요약', done:!!(s&&s.structure)});
+  if (!s || wrong) steps.push({id:'wrong', t:'핵심 오답 1개 · 바꿀 규칙', sub:(pg.length?'책 '+pg[pg.length-1]+'쪽 4번 · ':'')+'내 판단 → 실제 근거 → 규칙', done:!!(s&&s.wrongRule)});
+  if (r.dIdx===5) steps.push({id:'review', t:'지정 복습 · 지난주 규칙 점검', sub:(b&&b.review?'책 '+b.review+'쪽 · ':'')+'앱이 고른 문항 다시 보기', done:!!(r.weekly&&r.weekly.ruleCheck)});
+  var cur=null; steps.forEach(function(x){ if(!x.done && !cur) cur=x.id; });
+  steps.forEach(function(x){ x.state= x.done?'done':(x.id===cur?'cur':'lock'); });
+  return steps;
+}
+function dfEntered(r){ var f=DF.cur.form, ok=true; r.book.passages.forEach(function(p){ p.nos.forEach(function(no){ var a=f.mcq[no]; if(!a||(!a.c&&!a.u)) ok=false; }); var c=f.core[p.pid]; if(!c||!c.t||!(c.x||'').trim()) ok=false; }); return ok; }
+function dfFlow(r){
+  var steps=dfSteps(r), c=DF.cur, b=dfBookPg(r), dm=b&&b.days?b.days[r.day]:null;
+  var openId=c.open||(steps.filter(function(x){ return x.state==='cur'; })[0]||{}).id||null;
+  if (openId && steps.every(function(x){ return x.id!==openId; })) openId=null;
+  var nd=steps.filter(function(x){ return x.done; }).length, all=nd===steps.length;
+  var wide=window.innerWidth>=900;
+  var rule=r.thisRule?{k:'이번 주 고칠 규칙 · 지난주 일요일에 정함', t:r.thisRule}:(b&&b.goal?{k:'이번 주 목표 · '+(b.rname||''), t:b.goal}:null);
+  var ruleH=rule?'<div class="dfa-rule"><i>'+hv2Ico('star',15,'var(--dfa)',2.2)+'</i><div><small>'+dfE(rule.k)+'</small><p>'+dfE(rule.t)+'</p></div></div>':'';
+  var prog='<div class="dfa-prog"><div class="dfa-bar"><i style="width:'+Math.round(nd/steps.length*100)+'%"></i></div><b>'+nd+' / '+steps.length+' 단계</b></div>';
+  var chip=dm?'<span class="dfa-mode">'+dfE(DF_DAY_MODE[r.dIdx])+(dm.limit?' · '+(dm.timed?'제한 ':'목표 ')+dm.limit+'분':'')+'</span>':'';
+  var item=function(x,i,inline){
+    var isOpen=x.id===openId, can=x.state!=='lock';
+    var dot=x.state==='done'?hv2Ico('check',13,'#fff',3.4):(i+1);
+    var row='<button type="button" class="dfa-st dfa-'+x.state+(isOpen?' open':'')+'" '+(can?'onclick="dfOpenStep(\''+x.id+'\')"':'disabled')+'><span class="dfa-dot">'+dot+'</span><span class="dfa-tx"><b>'+dfE(x.t)+'</b><small>'+dfE(x.sub)+'</small></span>'+(x.state==='lock'?hv2Ico('lock',13,'#C9BDB3',2.2):'')+'</button>';
+    if (inline && isOpen) return '<div class="dfa-item">'+row+'<div class="dfa-card">'+dfStepBody(r,x)+'</div></div>';
+    return '<div class="dfa-item">'+row+'</div>';
+  };
+  var h='<div class="dfa'+(wide?' dfa-w':'')+'">';
+  if (wide){
+    var open=steps.filter(function(x){ return x.id===openId; })[0];
+    h+='<aside class="dfa-side"><div class="dfa-sh"><span>오늘의 순서</span>'+chip+'</div>'+prog+'<div class="dfa-list">'+steps.map(function(x,i){ return item(x,i,false); }).join('')+'</div>'+ruleH+'</aside>'
+      +'<section class="dfa-main">'+(all&&!c.open?dfDoneBody(r):open?'<div class="dfa-mh"><h2>'+dfE(open.t)+'</h2><span class="dfa-pg">'+dfE(open.sub.split(' · ')[0])+'</span></div>'+dfStepBody(r,open):'')+'</section>';
+  } else {
+    h+=ruleH+'<div class="dfa-mrow">'+chip+'</div>'+prog+'<div class="dfa-list dfa-inl">'+steps.map(function(x,i){ return item(x,i,true); }).join('')+'</div>'+(all&&!c.open?'<div class="dfa-card">'+dfDoneBody(r)+'</div>':'');
+  }
+  return h+'</div>';
+}
+window.dfOpenStep=function(id){ DF.cur.open=(DF.cur.open===id && window.innerWidth<900)?'__none':id; dfRender(); };
+function dfNext(){ DF.cur.open=null; dfSaveDraft(); dfRender(); dfaScrollOpen(); }
+function dfaScrollOpen(){ setTimeout(function(){ var o=document.querySelector('.dfa-st.open'); if(!o) return; if (window.innerWidth<900){ try{ o.scrollIntoView({block:'start',behavior:'smooth'}); }catch(e){ o.scrollIntoView(); } } else { var m=document.querySelector('.dfa-main'); if(m) try{ m.scrollIntoView({block:'start'}); }catch(e){} } },30); }
+function dfStepBody(r,x){
+  var f=DF.cur.form, s=r.sub, b=dfBookPg(r), dm=b&&b.days?b.days[r.day]:null;
+  if (x.id==='lab'){
+    var la=f.lab||(s&&s.lab);
+    return '<p class="dfa-p">책을 펴고 LAB 시범 지문을 <b>표시하며</b> 읽어요. 연습 칸을 먼저 채운 뒤'+(b&&b.lab_answer?' <b>'+b.lab_answer+'쪽 시범 풀이</b>와':' 시범 풀이와')+' 비교해요. 시범 문항은 제출하지 않아요.</p>'
+      +'<div class="dfa-lab">풀이와 비교해 보니</div><div class="dfa-3">'+[['good','거의 같았어요'],['some','일부 달랐어요'],['many','많이 달랐어요']].map(function(o){ return '<button type="button" class="'+(la===o[0]?'on':'')+'" '+(s?'disabled':'')+' onclick="dfLab(\''+o[0]+'\')">'+o[1]+'</button>'; }).join('')+'</div>'
+      +(la&&la!=='good'?'<p class="dfa-note">다른 부분은 풀이 쪽의 "이렇게 읽는다"를 한 번 더 따라 읽고 넘어가요.</p>':'');
+  }
+  if (x.id==='test') return dfTestBody(r,dm);
+  if (x.id==='enter') return dfEntryBody(r, r.book.passages, 'enter');
+  if (x.id.charAt(0)==='p' && x.pid){
+    var p=r.book.passages.filter(function(q){ return q.pid===x.pid; })[0];
+    var on=DF.timers && DF.timers.on===p.pid, tg=dm&&dm.limit&&!dm.timed?Math.max(3,Math.round(dm.limit*p.nos.length/r.book.passages.reduce(function(n,q){ return n+q.nos.length; },0))):null;
+    var h=s?'':'<div class="dfa-tm"><button type="button" class="dfa-tmb '+(on?'on':'')+'" onclick="dfTimerToggle(\''+dfE(p.pid)+'\')" aria-label="타이머 '+(on?'멈추기':'시작')+'">'+hv2Ico(on?'pause':'play',16,'#fff')+'</button><div><b data-dft="'+dfE(p.pid)+'">'+dfMs(dfTimeOf(p.pid))+'</b><span>'+(tg?'목표 약 '+tg+'분 · ':'')+(on?'푸는 중이에요':'시작을 누르고 책으로 풀어요')+'</span></div></div>';
+    return h+dfEntryBody(r,[p],'p');
+  }
+  if (x.id==='submit'){
+    if (s) return '<p class="dfa-p">제출했어요. '+s.score+' / '+s.total+'</p>';
+    var miss=dfEntered(r)?[]:['답이나 핵심 한 줄이 비어 있는 지문이 있어요'];
+    return '<p class="dfa-p">앞 단계에서 옮긴 답으로 제출해요. <b>제출하면 답을 고칠 수 없어요.</b> 책과 똑같은지 한 번 더 확인해요.</p>'
+      +'<div class="dfa-sum">'+r.book.passages.map(function(p,i){ return '<div><b>지문 '+(i+1)+'</b><span>'+p.nos.map(function(no){ var a=f.mcq[no]||{}; return no+'.'+(a.u?'모름':a.c?'①②③④⑤'[a.c-1]:'—'); }).join('  ')+'</span></div>'; }).join('')+'</div>'
+      +(miss.length?'<div class="dfs-miss">'+miss[0]+'</div>':'')
+      +'<button type="button" class="dfs-b1 dfs-wide" '+(miss.length||DF.cur.busy?'disabled':'')+' onclick="dfSubmit()">'+hv2Ico('send',15,'#F3D49A',2.4)+'제출하고 채점받기</button>';
+  }
+  if (x.id==='fix') return dfFixBody(r);
+  if (x.id==='struct') return dfStructBody(r,dm);
+  if (x.id==='wrong') return dfWrongBody(r);
+  if (x.id==='review') return dfReviewBody(r,b);
+  return '';
+}
+function dfEntryBody(r, list, mode){
+  var f=DF.cur.form, s=r.sub, h='';
+  list.forEach(function(p){
+    var pi=r.book.passages.indexOf(p);
+    if (list.length>1) h+='<div class="dfa-lab">지문 '+(pi+1)+' · '+p.nos[0]+'~'+p.nos[p.nos.length-1]+'번</div>';
+    else h+='<div class="dfa-lab">답 · '+p.nos[0]+'~'+p.nos[p.nos.length-1]+'번 <span>모르면 찍지 말고 모름</span></div>';
+    p.nos.forEach(function(no){
+      var a=s?(function(){ var m=(s.mcq||[]).filter(function(q){ return q.no===no; })[0]||{}; return m.unknown?{u:true}:{c:m.choice}; })():(f.mcq[no]||{});
+      h+='<div class="dfs-q"><span class="dfs-qn">'+no+'</span><div class="dfs-ch5" role="radiogroup" aria-label="'+no+'번 답">';
+      for (var k=1;k<=5;k++) h+='<button type="button" role="radio" aria-checked="'+(a.c===k)+'" class="dfs-o '+(a.c===k?'on':'')+'" '+(s?'disabled':'')+' onclick="dfPick('+no+','+k+')">'+'①②③④⑤'[k-1]+'</button>';
+      h+='<button type="button" role="radio" aria-checked="'+(!!a.u)+'" class="dfs-o dfs-u '+(a.u?'on':'')+'" '+(s?'disabled':'')+' onclick="dfPick('+no+',0)">모름</button></div></div>';
+    });
+    var cl=s?(function(){ var x=(s.core||[]).filter(function(q){ return q.pid===p.pid; })[0]||{}; return {t:x.template,x:x.text}; })():(f.core[p.pid]||{});
+    h+='<div class="dfs-core"><div class="dfs-lab">핵심 한 줄 <span>지문 옆 칸에 쓴 양식에 ○</span></div><div class="dfs-tpls">'
+      +r.templates.map(function(t){ return '<button type="button" class="dfs-tpl '+(cl.t===t?'on':'')+'" '+(s?'disabled':'')+' onclick="dfTpl(\''+dfE(p.pid)+'\',this.dataset.t)" data-t="'+dfE(t)+'">'+dfE(t)+'</button>'; }).join('')+'</div>'
+      +'<input class="dfs-in1" type="text" maxlength="200" '+(s?'disabled':'')+' placeholder="책에 쓴 핵심 한 줄을 그대로 옮겨요 (지문의 낱말로)" value="'+dfE(cl.x||'')+'" oninput="dfCoreTx(\''+dfE(p.pid)+'\',this.value)"></div>';
+  });
+  if (s) return h;
+  var ok=true; list.forEach(function(p){ p.nos.forEach(function(no){ var a=f.mcq[no]; if(!a||(!a.c&&!a.u)) ok=false; }); var c=f.core[p.pid]; if(!c||!c.t||!(c.x||'').trim()) ok=false; });
+  var last=mode==='enter' || r.book.passages.indexOf(list[0])===r.book.passages.length-1;
+  h+='<button type="button" class="dfs-b1 dfs-wide dfa-go" data-pids="'+dfE(list.map(function(p){ return p.pid; }).join('|'))+'" '+(ok?'':'disabled')+' onclick="dfStepDone(\''+mode+'\',\''+(mode==='p'?dfE(list[0].pid):'')+'\')">'+(mode==='p'?'지문 '+(r.book.passages.indexOf(list[0])+1)+' 끝내기':'다 옮겼어요')+hv2Ico('chev',15,'#F3D49A',2.6)+'</button>'
+    +'<div class="dfa-hint"'+(ok?' hidden':'')+'>답과 핵심 한 줄(양식 + 문장)을 채우면 다음으로 넘어가요</div>';
+  return h;
+}
+window.dfStepDone=function(mode,pid){
+  var f=DF.cur.form;
+  if (mode==='p'){ f.pdone=f.pdone||{}; f.pdone[pid]=true; if (DF.timers && DF.timers.on===pid) dfTimerPauseAll(); }
+  dfNext();
+};
+window.dfLab=function(v){ DF.cur.form.lab=v; dfNext(); };
+/* 금·토: 제한 시간 집중 화면 */
+function dfTestBody(r,dm){
+  var f=DF.cur.form, lim=(dm&&dm.limit||10)*60000;
+  if (f.tdone) return '<p class="dfa-p">걸린 시간 <b>'+dfMs(f.timedMs||0)+'</b> · 제한 '+(dm?dm.limit:'')+'분'+((f.timedMs||0)>lim?' <span class="dfa-over">시간 초과</span>':'')+'</p>';
+  return '<p class="dfa-p">'+(r.dIdx===4?'처음 보는 지문으로 이번 주 방법이 되는지 확인해요.':'실전처럼 시간을 재고 한 번에 풀어요.')+' 시작을 누르면 <b>'+(dm?dm.limit:'')+'분</b> 타이머가 큰 화면으로 떠요. 다 풀면 답과 핵심 한 줄을 옮겨요.</p>'
+    +'<ul class="dfa-ul"><li>중간에 멈추지 않아요. 앱을 닫아도 시간은 계속 가요.</li><li>힌트 없이 풀어요. 시간이 지나도 끝까지 풀고 걸린 시간이 기록돼요.</li></ul>'
+    +'<button type="button" class="dfs-b1 dfs-wide" onclick="dfFocusStart()">'+hv2Ico('play',15,'#F3D49A')+(f.tstart?'타이머 화면 다시 열기':'시작하기 · '+(dm?dm.limit:'')+'분')+'</button>';
+}
+window.dfFocusStart=function(){
+  var f=DF.cur.form; if (!f.tstart){ f.tstart=Date.now(); dfSaveDraft(); try{ dfLinkPlanner(); }catch(e){} }
+  dfFocusPaint();
+};
+function dfFocusPaint(){
+  var r=DF.cur.r, b=dfBookPg(r), dm=b&&b.days?b.days[r.day]:null, lim=(dm&&dm.limit||10)*60000, f=DF.cur.form;
+  var el=document.getElementById('dfa-focus'); if(!el){ el=document.createElement('div'); el.id='dfa-focus'; el.className='dfa-focus'; document.body.appendChild(el); }
+  var pg=dm?dm.pages:[], off=dm&&dm.lab?1:0;
+  el.innerHTML='<div class="dfa-fin"><div class="dfa-ftop"><button type="button" class="dfa-fx" onclick="dfFocusClose()" aria-label="작게 보기">'+hv2Ico('x',16,'#fff',2.6)+'</button><div><b>DAILY FINALE · '+dfE(r.grade)+' · '+dfE(dfDayLabel(r))+'</b><span>'+DF_DAY_MODE[r.dIdx]+' · 힌트 없음</span></div></div>'
+    +'<div class="dfa-fbody"><div class="dfa-fl"><small>STEP · '+(r.dIdx===4?'형성평가':'실전 세트')+'</small><h1>책을 펴고<br>시간 안에 풀어요</h1>'
+    +(pg[off]?'<div class="dfa-fpg"><span>'+pg[off]+'</span><div><b>'+dfPgRange(pg[off],pg[pg.length-1])+'</b><em>'+r.book.passages.length+'지문 · '+r.book.passages.reduce(function(n,p){ return n+p.nos.length; },0)+'문항</em></div></div>':'')
+    +'<p class="dfa-ftip">'+(r.thisRule?'이번 주 고칠 규칙 <b>'+dfE(r.thisRule)+'</b>':'이번 주 목표 <b>'+dfE(b&&b.goal||'')+'</b>')+'</p></div>'
+    +'<div class="dfa-fr"><div class="dfa-ring"><svg viewBox="0 0 220 220"><circle cx="110" cy="110" r="98" stroke="rgba(255,255,255,.12)" stroke-width="12" fill="none"/><circle id="dfa-arc" cx="110" cy="110" r="98" stroke="#E0B47A" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="615.8" stroke-dashoffset="0" transform="rotate(-90 110 110)"/></svg><div class="dfa-rc"><b id="dfa-left">--:--</b><span id="dfa-sub">제한 '+(dm?dm.limit:'')+'분</span></div></div>'
+    +'<button type="button" class="dfa-fdone" onclick="dfFocusDone()">다 풀었어요 · 답 옮기기</button></div></div></div>';
+  el.classList.add('on');
+  var tick=function(){ var used=Date.now()-f.tstart, left=lim-used, a=document.getElementById('dfa-left'), arc=document.getElementById('dfa-arc'), sb=document.getElementById('dfa-sub'); if(!a){ clearInterval(DF.ftick); return; }
+    if (left>=0){ a.textContent=dfMs(left); a.classList.remove('over'); arc.setAttribute('stroke-dashoffset', String(615.8*(1-left/lim))); }
+    else { a.textContent='+'+dfMs(-left); a.classList.add('over'); arc.setAttribute('stroke-dashoffset','0'); arc.setAttribute('stroke','#FF9C8A'); sb.textContent='시간 초과 · 끝까지 풀어요'; } };
+  if (DF.ftick) clearInterval(DF.ftick); tick(); DF.ftick=setInterval(tick,500);
+}
+window.dfFocusClose=function(){ var el=document.getElementById('dfa-focus'); if(el) el.remove(); if (DF.ftick) clearInterval(DF.ftick); dfRender(); };
+window.dfFocusDone=function(){ var f=DF.cur.form; f.timedMs=Date.now()-f.tstart; f.tdone=true; dfSaveDraft(); var el=document.getElementById('dfa-focus'); if(el) el.remove(); if (DF.ftick) clearInterval(DF.ftick); dfNext(); };
+/* 채점 결과 · 교정 */
+function dfFixBody(r){
+  var s=r.sub, fix=DF.cur.fix, done=s.status==='corrected', wrong=(s.mcq||[]).filter(function(m){ return !m.correct; });
+  var h='<div class="dfa-score"><b>'+s.score+'</b><span>/ '+s.total+'</span><em>'+(s.score===s.total?'모두 맞혔어요':'틀리거나 모름 '+wrong.length+'문항')+(s.graded&&s.graded.templates?' · 핵심 한 줄 양식 '+s.graded.templates.filter(function(t){return t.ok;}).length+'/'+s.graded.templates.length:'')+'</em></div>';
+  h+='<div class="dfs-res">'+(s.mcq||[]).map(function(m){ return '<div class="dfs-ri '+(m.correct?'ok':'no')+'"><span class="dfs-rino">'+m.no+'</span><span class="dfs-rimk">'+(m.correct?hv2Ico('check',12,'#fff',3.4):hv2Ico('x',12,'#fff',3.2))+'</span><span class="dfs-riv">'+(m.unknown?'모름':'①②③④⑤'[m.choice-1])+(m.correct?'':' <i>→</i> <b>'+'①②③④⑤'[m.answer-1]+'</b>')+'</span></div>'; }).join('')+'</div>';
+  if (done){
+    var cs=s.corrections||[];
+    if (cs.length) h+='<div class="dfa-lab">근거 줄 확인 <span>±1줄까지 맞음</span></div>'+cs.map(function(x){ return '<div class="dfs-ev '+(x.evidenceOk?'ok':'no')+'"><span class="dfs-qn">'+x.no+'</span><div><b>'+dfE(x.code||'')+' · 내가 고른 줄 '+(x.lines||[]).join(', ')+'</b><span>정답 근거 줄 '+(x.evidence||[]).join(', ')+(x.wide?' · 너무 넓게 골랐어요':'')+'</span></div><i>'+(x.evidenceOk?'맞음':'다시 보기')+'</i></div>'; }).join('');
+    return h;
+  }
+  if (!wrong.length) return h+'<button type="button" class="dfs-b1 dfs-wide dfa-go" onclick="dfCorrect()">다음 단계로'+hv2Ico('chev',15,'#F3D49A',2.6)+'</button>';
+  h+='<div class="dfa-lab">교정 <span>해설 전에 왜 틀렸는지 코드를 고르고, 근거 줄을 책에서 찾아요</span></div>';
+  wrong.forEach(function(m){
+    var x=fix[m.no]||{};
+    h+='<div class="dfs-fx"><div class="dfs-fxh"><span class="dfs-qn">'+m.no+'</span>'+(m.unknown?'모름':'①②③④⑤'[m.choice-1]+' → 정답 '+'①②③④⑤'[m.answer-1])+'</div>'
+      +'<div class="dfs-codes">'+Object.keys(DF_CODE_TIP).map(function(k){ return '<button type="button" class="dfs-code '+(x.code===k?'on':'')+'" onclick="dfFix('+m.no+',\'code\',\''+k+'\')"><b>'+k+'</b><span>'+DF_CODE_TIP[k][0]+'</span></button>'; }).join('')+'</div>'
+      +(x.code?'<div class="dfs-ctip">'+dfE(DF_CODE_TIP[x.code][1])+'</div>':'')
+      +'<label class="dfs-lines"><span>근거 줄</span><input type="text" inputmode="numeric" placeholder="예: 23 또는 23, 24" value="'+dfE(x.lines||'')+'" oninput="dfFix('+m.no+',\'lines\',this.value,true)"></label></div>';
+  });
+  var mf=wrong.filter(function(m){ var x=fix[m.no]||{}; return !x.code||!dfParseLines(x.lines).length; }).length;
+  return '<div class="dfs-fixc">'+h+'<div class="dfs-miss '+(mf?'':'dfs-ready')+'">'+(mf?mf+'문항 남았어요 · 오류 코드와 근거 줄이 모두 있어야 끝나요':'다 채웠어요')+'</div><button type="button" class="dfs-b1 dfs-wide" '+(mf?'disabled':'')+' onclick="dfCorrect()">'+hv2Ico('check',15,'#F3D49A',2.8)+'교정 마치고 근거 확인하기</button></div>';
+}
+/* 구조 정리 (책 NOTE 쪽) */
+function dfStructBody(r,dm){
+  var f=DF.cur.form, s=r.sub;
+  if (s && s.structure){
+    var st=s.structure, pi=r.book.passages.map(function(p){ return p.pid; }).indexOf(st.pid);
+    return '<p class="dfa-p">지문 '+(pi+1)+(st.topic?' · 제재 <b>'+dfE(st.topic)+'</b>':'')+' · 문단 역할 '+(st.correct!=null?st.correct+'/'+st.total:'')+'</p><div class="dfa-roles">'+Object.keys(st.roles||{}).map(function(k){ var d=(st.detail||{})[k]||{}; return '<div class="'+(d.ok?'ok':'no')+'"><b>'+k+'문단</b><span>'+dfE(st.roles[k]||'—')+(d.ok?'':' → '+dfE((d.accept||[]).join('·')))+'</span>'+(st.summaries&&st.summaries[k]?'<em>'+dfE(st.summaries[k])+'</em>':'')+'</div>'; }).join('')+'</div>';
+  }
+  var h='<p class="dfa-p">책 NOTE 쪽에서 ●한 지문을 똑같이 고르고, 문단마다 역할과 한 줄 요약을 옮겨요.</p><div class="dfs-sps">'
+    +r.book.passages.map(function(p,pi){ return '<button type="button" class="dfs-sp '+(f.sp===p.pid?'on':'')+'" onclick="dfSp(\''+dfE(p.pid)+'\')">지문 '+(pi+1)+' · '+p.nos[0]+'~'+p.nos[p.nos.length-1]+'번</button>'; }).join('')+'</div>';
+  var sp=r.book.passages.filter(function(p){ return p.pid===f.sp; })[0];
+  if (sp){
+    f.sums=f.sums||{};
+    h+='<label class="dfa-in"><span>제재</span><input type="text" maxlength="60" placeholder="예: 한옥의 공간 구조" value="'+dfE(f.topic||'')+'" oninput="DF.cur.form.topic=this.value;dfSaveDraft()"></label>';
+    for (var n=1;n<=sp.paras;n++){
+      h+='<div class="dfa-para"><div class="dfs-rr"><span class="dfs-rn">'+n+'문단</span><div class="dfs-rcs">'+r.roleSet.map(function(ro){ return '<button type="button" title="'+DF_ROLE_TIP[ro]+'" class="dfs-rc '+(f.roles[n]===ro?'on':'')+'" onclick="dfRole('+n+',\''+ro+'\')">'+ro+'</button>'; }).join('')+'</div></div>'
+        +'<input class="dfa-sum1" type="text" maxlength="120" placeholder="'+n+'문단 한 줄 요약 (지문의 낱말로)" value="'+dfE(f.sums[n]||'')+'" oninput="DF.cur.form.sums['+n+']=this.value;dfSaveDraft()"></div>';
+    }
+  }
+  var lr=0; if (sp) for (var m=1;m<=sp.paras;m++) if(!f.roles[m]) lr++;
+  var ok=sp && !lr;
+  return h+'<button type="button" class="dfs-b1 dfs-wide dfa-go" '+(ok&&!DF.cur.busy?'':'disabled')+' onclick="dfSaveStruct()">구조 정리 저장'+hv2Ico('chev',15,'#F3D49A',2.6)+'</button>'+(ok?'':'<div class="dfa-hint">'+(sp?'문단 역할 '+lr+'개가 남았어요':'정리할 지문을 골라요')+' · 한 줄 요약은 책에 쓴 만큼 옮겨요</div>');
+}
+window.dfSaveStruct=function(){
+  var c=DF.cur, f=c.form; if(c.busy) return; c.busy=true;
+  dfApi('note',{id:c.r.sub.id, structure:{pid:f.sp, roles:f.roles, summaries:f.sums||{}, topic:f.topic||''}}).then(function(j){ c.r.sub=j.sub; c.busy=false; dfNext(); }).catch(function(e){ c.busy=false; dfToast(e.message); });
+};
+/* 핵심 오답 1개 */
+function dfWrongBody(r){
+  var s=r.sub, fix=DF.cur.fix, wr=fix._wr||{};
+  if (!s) return '';
+  if (s.wrongRule) return '<p class="dfa-p"><b>'+s.wrongRule.no+'번</b></p><div class="dfa-wrd"><div><small>해설 전 내 판단</small><p>'+dfE(s.wrongRule.judge)+'</p></div><div><small>실제 근거</small><p>'+dfE(s.wrongRule.evidence)+'</p></div><div class="rule"><small>바꿀 판단 규칙</small><p>'+dfE(s.wrongRule.rule)+'</p></div></div>';
+  var wrong=(s.mcq||[]).filter(function(m){ return !m.correct; });
+  var h='<p class="dfa-p">틀린 문항 중 가장 아까운 하나를 골라 책 4번 칸에 쓴 내용을 옮겨요. 이 규칙은 다음 지문에 적용했는지 앱이 확인해요.</p><div class="dfs-sps">'+wrong.map(function(m){ return '<button type="button" class="dfs-sp '+(Number(wr.no)===m.no?'on':'')+'" onclick="dfWr(\'no\','+m.no+')">'+m.no+'번</button>'; }).join('')+'</div>';
+  if (wr.no) h+=['judge:해설 전 내 판단:그때 왜 그 선지를 골랐는지','evidence:실제 근거 (몇 줄):근거가 된 줄과 내용','rule:바꿀 판단 규칙:다음엔 이렇게 판단한다'].map(function(z){ var a=z.split(':'); return '<label class="dfa-in"><span>'+a[1]+'</span><input type="text" maxlength="200" placeholder="'+a[2]+'" value="'+dfE(wr[a[0]]||'')+'" oninput="dfWr(\''+a[0]+'\',this.value,true);dfWrCheck()"></label>'; }).join('');
+  var ok=wr.no&&(wr.judge||'').trim()&&(wr.evidence||'').trim()&&(wr.rule||'').trim();
+  return h+'<button type="button" class="dfs-b1 dfs-wide dfa-go" id="dfa-wrgo" '+(ok?'':'disabled')+' onclick="dfSaveWrong()">핵심 오답 저장'+hv2Ico('chev',15,'#F3D49A',2.6)+'</button>';
+}
+window.dfWrCheck=function(){ var wr=DF.cur.fix._wr||{}, b=document.getElementById('dfa-wrgo'); if(b) b.disabled=!(wr.no&&(wr.judge||'').trim()&&(wr.evidence||'').trim()&&(wr.rule||'').trim()); };
+window.dfSaveWrong=function(){
+  var c=DF.cur, wr=c.fix._wr; if(c.busy) return; c.busy=true;
+  dfApi('note',{id:c.r.sub.id, wrongRule:{no:Number(wr.no), judge:wr.judge, evidence:wr.evidence, rule:wr.rule}}).then(function(j){ c.r.sub=j.sub; c.busy=false; dfNext(); }).catch(function(e){ c.busy=false; dfToast(e.message); });
+};
+/* 토요일: 지정 복습 · 지난주 규칙 점검 */
+function dfReviewBody(r,b){
+  var w=r.weekly||{}, rx=r.rx, f=DF.cur.form;
+  var h='<p class="dfa-p">앱이 고른 복습을 책 '+(b&&b.review?b.review+'쪽':'지정 복습 쪽')+' 표에 옮겨 적고, 근거 줄을 다시 찾아 결과를 표시해요.</p>';
+  if (rx && rx.items && rx.items.length){
+    h+='<div class="dfa-rx">'+rx.items.map(function(it){
+      var open= it.kind==='rv' ? 'dfOpenTask({kind:\'rv\',grade:\''+it.grade+'\',week:\''+it.week+'\',pid:\''+dfE(it.pid)+'\'})' : it.kind==='bg' ? 'dfOpenTask({kind:\'bg\',grade:\''+it.grade+'\',season:\''+(it.season||'S1')+'\',local:\''+dfE(it.local)+'\'})' : '';
+      var st=it.done==='corrected'?'끝':it.done==='submitted'?'교정 남음':'';
+      return '<div class="dfh-ri"><span class="dfh-rk dfh-rk-'+it.kind+'">'+({rv:'복습',bg:'보강',card:'카드'}[it.kind]||'')+'</span><div class="dfh-rt"><b>'+dfE(it.label)+'</b><span>'+dfE(it.why||'')+'</span></div>'+(open?'<button type="button" class="dfh-rb '+(st==='끝'?'off':'')+'" onclick="'+open+'">'+(st||'풀기')+'</button>':'<span class="dfh-rnote">책 p.192</span>')+'</div>';
+    }).join('')+'</div>';
+  } else h+='<div class="dfa-note">이번 주는 지정 복습이 없어요. 아래 규칙 점검만 해요.</div>';
+  var rc=f.ruleCheck||w.ruleCheck;
+  h+='<div class="dfa-lab">지난주 고칠 규칙 점검</div>'+(r.thisRule?'<div class="dfa-rq">'+dfE(r.thisRule)+'</div>':'<div class="dfa-note">지난주에 정한 규칙이 없어요. 이번 주 목표로 점검해요.</div>')
+    +'<div class="dfa-3">'+[['all','매번 지켰다'],['half','절반쯤'],['few','거의 못 지켰다']].map(function(o){ return '<button type="button" class="'+(rc===o[0]?'on':'')+'" onclick="DF.cur.form.ruleCheck=\''+o[0]+'\';dfSaveDraft();dfRender()">'+o[1]+'</button>'; }).join('')+'</div>'
+    +'<label class="dfa-in"><span>복습하며 새로 알게 된 것</span><textarea rows="2" maxlength="300" placeholder="책 3번 칸에 쓴 내용" oninput="DF.cur.form.learned=this.value;dfSaveDraft()">'+dfE(f.learned!=null?f.learned:(w.learned||''))+'</textarea></label>'
+    +'<button type="button" class="dfs-b1 dfs-wide dfa-go" '+(rc?'':'disabled')+' onclick="dfSaveReview()">점검 저장'+hv2Ico('chev',15,'#F3D49A',2.6)+'</button>';
+  return h;
+}
+window.dfSaveReview=function(){
+  var c=DF.cur, f=c.form; if(c.busy) return; c.busy=true;
+  dfApi('weekly',{week:c.r.week, ruleCheck:f.ruleCheck||(c.r.weekly||{}).ruleCheck, learned:f.learned||''}).then(function(j){ c.r.weekly=j.weekly; c.busy=false; dfNext(); }).catch(function(e){ c.busy=false; dfToast(e.message); });
+};
+function dfDoneBody(r){
+  var s=r.sub, b=dfBookPg(r);
+  var h='<div class="dfa-done"><div class="dfa-dck">'+hv2Ico('check',26,'#fff',3)+'</div><div><b>'+r.day+'요일은 여기까지</b><span>책 '+r.day+'요일 첫 장의 □에 ✓ 하세요</span></div></div>';
+  if (s && s.results && s.results.byPid) h+='<div class="dfa-lab">선생님 채점 · 핵심 한 줄</div>'+Object.keys(s.results.byPid).map(function(pid){ var c=s.results.byPid[pid].core_line; if(!c) return ''; return '<div class="dfs-fb"><b>'+c.score+' / '+c.max+'</b><p>'+dfE(c.feedback||'')+'</p>'+(c.model_answer?'<p class="dfs-model">모범 답안 · '+dfE(c.model_answer)+'</p>':'')+'</div>'; }).join('');
+  else h+='<div class="dfa-note">핵심 한 줄·핵심 오답은 선생님 채점 뒤('+(r.dIdx<=2?'수요일':'일요일')+') 여기에 점수와 피드백이 떠요.</div>';
+  if (r.dIdx===5) h+='<div class="dfa-note">내일(일요일)은 주간 리뷰예요. 앱 리포트의 숫자 4개를 책 '+(b&&b.sunday?b.sunday+'쪽':'주간 리뷰 쪽')+'에 옮기고 다음 주에 고칠 규칙 1개를 정해요.</div>';
+  return h+'<button type="button" class="dfs-b2 dfs-wide" onclick="dfClose()">닫기</button>';
+}
+(function(){ var t=null; window.addEventListener('resize',function(){ clearTimeout(t); t=setTimeout(function(){ if (DF.cur && DF.cur.r && DF.cur.r.kind==='day' && document.getElementById('df-screen')) { var w=window.innerWidth>=900; if (w!==DF._wide){ DF._wide=w; dfRender(); } } },150); }); })();
+
+window.dfSaveRule=function(week){ var v=(document.getElementById('dfr-rule')||{}).value||''; if(!v.trim()){ dfToast('규칙을 한 문장으로 써 주세요'); return; } dfApi('weekly',{week:week, nextRule:v.trim()}).then(function(){ dfToast('저장했어요 · 다음 주 화면 맨 위에 떠요'); }).catch(function(e){ dfToast(e.message); }); };
