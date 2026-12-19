@@ -152,16 +152,54 @@
     return { words: out, dup: dup, noMeaning: noMeaning };
   };
 
-  /* 주관식 채점: 띄어쓰기·문장부호 무시, 뜻 여러 개 중 하나만 맞아도 정답 */
-  function norm(s) { return String(s || '').replace(/\([^)]*\)|\[[^\]]*\]/g, '').replace(/[\s~·.,;:!?'"“”‘’\-_/()\[\]]/g, '').toLowerCase(); }
+  /* 주관식 채점
+     - 띄어쓰기·문장부호 무시
+     - 뜻이 여러 개면 하나만 써도, 여러 개를 순서와 상관없이 써도 정답 (쓴 뜻이 모두 책의 뜻이어야 함)
+     - 괄호 속 말은 써도 되고 안 써도 됨: ~조차(도) → 조차 / 조차도
+     - '~하다' 형태 차이 허용: 포기 ↔ 포기하다 */
+  function norm(s) { return String(s || '').replace(/\([^)]*\)|\[[^\]]*\]/g, '').replace(/[\s~·.,;:!?'"“”‘’\-_/()\[\]<>①-⑳]/g, '').toLowerCase(); }
+  function normKeep(s) { return norm(String(s || '').replace(/[()\[\]]/g, ' ')); }
+  function variants(part) {
+    var out = {}, base = [norm(part), normKeep(part)];
+    base.forEach(function (v) {
+      if (!v) return;
+      out[v] = 1;
+      if (/하다$/.test(v) && v.length > 2) out[v.slice(0, -2)] = 1; else out[v + '하다'] = 1;
+      if (/한$/.test(v) && v.length > 1) out[v.slice(0, -1)] = 1;
+    });
+    return Object.keys(out).filter(function (v) { return v.length >= 1; });
+  }
+  WT.meanings = function (ko) {
+    var out = [], cur = '', depth = 0, s = String(ko || '');
+    for (var i = 0; i < s.length; i++) {
+      var c = s[i];
+      if (c === '(' || c === '[') depth++;
+      else if ((c === ')' || c === ']') && depth > 0) depth--;
+      if (depth === 0 && /[,;\/·、]/.test(c)) { out.push(cur); cur = ''; } else cur += c;
+    }
+    out.push(cur);
+    // [-out 계약을 넘겨주다, 위탁하다]처럼 대괄호로 묶인 덧붙임 뜻은 안쪽을 다시 나눔
+    var res = [];
+    out.forEach(function (p) { p = p.trim(); var m = /^\[(.*)\]$/.exec(p); if (m) WT.meanings(m[1].replace(/^[-a-zA-Z\s]+/, '')).forEach(function (x) { res.push(x); }); else res.push(p); });
+    return res.map(function (p) { return p.trim(); }).filter(function (p) { return norm(p) || normKeep(p); });
+  };
   WT.gradeSA = function (given, ko) {
     var g = norm(given); if (!g) return false;
-    var parts = String(ko || '').split(/[,;\/·]|、/).map(norm).filter(Boolean);
-    if (norm(ko) === g) return true;
-    for (var i = 0; i < parts.length; i++) { if (parts[i] === g) return true; }
-    // "~하다" 형태 차이 허용(예: 포기 ↔ 포기하다)
-    for (var j = 0; j < parts.length; j++) { var p = parts[j]; if (p.length >= 2 && (p === g + '하다' || g === p + '하다' || p === g + '한' || g === p + '한')) return true; }
-    return false;
+    if (g === norm(ko) || g === normKeep(ko)) return true;
+    var parts = WT.meanings(ko).map(variants);
+    // 학생 답을 책의 뜻 조각(서로 다른 뜻)으로 빈틈없이 나눌 수 있으면 정답
+    function seg(pos, used) {
+      if (pos === g.length) return true;
+      for (var i = 0; i < parts.length; i++) {
+        if (used & (1 << i)) continue;
+        for (var k = 0; k < parts[i].length; k++) {
+          var v = parts[i][k];
+          if (v && g.substr(pos, v.length) === v && seg(pos + v.length, used | (1 << i))) return true;
+        }
+      }
+      return false;
+    }
+    return seg(0, 0);
   };
 
   /* ------------------------------------------------------------------ 데이터 */
@@ -752,6 +790,11 @@
       else openReportFor(S.resView === 'student' ? 'class' : 'single', S.resTestId, []);
     };
     var box = v.querySelector('#wt-rv');
+    box.addEventListener('click', function (e) {
+      var el = e.target.closest('[data-ans]'); if (!el) return;
+      var btn = e.target.closest('button'); if (btn && btn !== el) return;
+      openAnswers(el.dataset.ans);
+    });
     if (S.resView === 'student') rvStudent(box);
     else if (S.resView === 'word') rvWord(box);
     else if (S.resView === 'heat') rvHeat(box);
@@ -774,7 +817,7 @@
     var total = (t.words || []).length, cut = cutOf(t);
     function card(x, fl) {
       var r = x.r;
-      return '<div class="card" style="padding:11px 13px;border-radius:13px;display:flex;flex-direction:column;gap:5px"><div class="row" style="gap:9px"><span class="av" style="width:28px;height:28px;font-size:11px">' + esc(x.name[0] || '?') + '</span><b style="flex:1;font-size:13px">' + esc(x.name) + '</b><span class="serif" style="font-size:17px;color:' + (r.passed ? '#1B6B3A' : '#9C2F2F') + '">' + r.score + '<span style="font-size:10px;color:#A89898;font-family:Noto Sans KR"> /' + r.total + '</span></span>' + (fl ? '<button type="button" class="o" data-sendre="' + r.id + '" aria-label="재시험 보내기" style="width:30px;height:30px;border-radius:9px;margin-left:2px">' + sv('send', '#fff', 12) + '</button>' : '') + '</div>' + cutBar(r.score, r.total, r.cut, 7)
+      return '<div class="card" data-ans="' + r.id + '" title="눌러서 답안 보기" style="padding:11px 13px;border-radius:13px;display:flex;flex-direction:column;gap:5px;cursor:pointer"><div class="row" style="gap:9px"><span class="av" style="width:28px;height:28px;font-size:11px">' + esc(x.name[0] || '?') + '</span><b style="flex:1;font-size:13px">' + esc(x.name) + '</b><span class="serif" style="font-size:17px;color:' + (r.passed ? '#1B6B3A' : '#9C2F2F') + '">' + r.score + '<span style="font-size:10px;color:#A89898;font-family:Noto Sans KR"> /' + r.total + '</span></span>' + (fl ? '<button type="button" class="o" data-sendre="' + r.id + '" aria-label="재시험 보내기" style="width:30px;height:30px;border-radius:9px;margin-left:2px">' + sv('send', '#fff', 12) + '</button>' : '') + '</div>' + cutBar(r.score, r.total, r.cut, 7)
         + '<div class="row" style="justify-content:space-between;font-size:10px;color:#8A7B7B"><span>' + U.fmtSec(r.timeSec) + '</span><span style="font-weight:800;color:' + (r.passed ? '#1B6B3A' : '#9C2F2F') + '">' + (r.passed ? '+' + (r.score - r.cut) + ' 여유' : (r.cut - r.score) + '개 부족') + '</span></div></div>';
     }
     function head(tt, c, n) { return '<div class="row" style="gap:8px;padding:2px 4px 8px"><span style="width:9px;height:9px;border-radius:5px;background:' + c + ';box-shadow:0 0 0 3px ' + c + '22"></span><b style="font-size:13px">' + tt + '</b><span style="font-size:12px;color:#8A7B7B">' + n + '명</span></div>'; }
@@ -851,7 +894,7 @@
       var r = fm[a.id];
       if (!r) return '<div class="wt-hm-cell" style="background:repeating-linear-gradient(45deg,#EFEAE7 0 5px,#F7F3F1 5px 10px);color:#A89898;box-shadow:inset 0 0 0 1px #E6DED9">–</div>';
       var lv = r.score >= r.total ? 'full' : r.score >= r.cut ? 'pass' : r.score >= r.cut - cfg.near ? 'near' : 'far', bg = C[lv];
-      return '<div class="wt-hm-cell" title="' + esc(stuSet[uid] + ' · ' + t.title + ' · ' + r.score + '/' + r.total) + '" style="background:' + bg + ';color:' + (lum(bg) < .55 ? '#fff' : '#1A1010') + ';box-shadow:' + (lum(bg) < .55 ? 'inset 0 1px 0 rgba(255,255,255,.2),0 2px 4px -1px rgba(0,0,0,.25)' : 'inset 0 0 0 1px rgba(0,0,0,.06)') + '">' + r.score + '</div>';
+      return '<div class="wt-hm-cell" data-ans="' + r.id + '" title="' + esc(stuSet[uid] + ' · ' + t.title + ' · ' + r.score + '/' + r.total + ' · 눌러서 답안 보기') + '" style="cursor:pointer;background:' + bg + ';color:' + (lum(bg) < .55 ? '#fff' : '#1A1010') + ';box-shadow:' + (lum(bg) < .55 ? 'inset 0 1px 0 rgba(255,255,255,.2),0 2px 4px -1px rgba(0,0,0,.25)' : 'inset 0 0 0 1px rgba(0,0,0,.06)') + '">' + r.score + '</div>';
     }
     var legend = [['full', '만점'], ['pass', '통과 (커트 이상)'], ['near', '조금 부족 (' + cfg.near + '개 이내)'], ['far', '많이 부족']].map(function (x) { return '<span class="chip" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;font-weight:700"><span style="width:16px;height:16px;border-radius:4px;background:' + C[x[0]] + ';box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)"></span>' + x[1] + '</span>'; }).join('') + '<span class="chip" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;font-weight:700"><span style="width:16px;height:16px;border-radius:4px;background:repeating-linear-gradient(45deg,#EFEAE7 0 4px,#F7F3F1 4px 8px);box-shadow:inset 0 0 0 1px #E6DED9"></span>미응시</span>';
     var cols = '96px repeat(' + Math.max(1, tests.length) + ',minmax(44px,1fr))';
@@ -881,6 +924,68 @@
   /* --- 미통과 알림 (왼쪽 알림함 A + 가운데 재시험 만들기 + 오른쪽 받는 순서 B) */
   var NB = null;
   function relTime(ms) { var d = Date.now() - ms, mi = Math.round(d / 60000); if (mi < 1) return '방금'; if (mi < 60) return mi + '분 전'; var h = Math.round(mi / 60); if (h < 24) return h + '시간 전'; return Math.round(h / 24) + '일 전'; }
+  /* --- 답안 전체 보기 · 채점 바로잡기 (이의 제기 확인용) */
+  function attemptsOf(r) {
+    return D.results.filter(function (x) { return x.studentUid === r.studentUid && (r.testId ? x.testId === r.testId : x.assignId === r.assignId); })
+      .sort(function (a, b) { return U.tsMs(a.createdAt) - U.tsMs(b.createdAt); });
+  }
+  function openAnswers(resId) {
+    var r = D.results.filter(function (x) { return x.id === resId; })[0]; if (!r) return;
+    var list = attemptsOf(r); if (list.indexOf(r) < 0) list.push(r);
+    var m = U.modal({ title: (r.studentName || stuName(r.studentUid)) + ' 답안', eyebrow: String(r.title || '').replace(/\s*재시험$/, ''), width: 720 });
+    var cur = r, draft = null;
+    function when(x) { var t = U.tsMs(x.createdAt); if (!t) return x.date ? U.md(x.date) : ''; var d = new Date(t + (9 * 60 + new Date().getTimezoneOffset()) * 60000); return U.md(U.ymd(d)) + ' ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
+    function draw() {
+      var ans = draft || cur.answers || [], score = ans.filter(function (a) { return a.ok; }).length, passed = score >= cur.cut, changed = !!draft;
+      var diff = cur.type === 'sa' ? ans.filter(function (a) { return !a.ok && !a.unknown && a.given && WT.gradeSA(a.given, a.ko); }).length : 0;
+      var tabs = list.length > 1 ? '<div class="well seg scroll" style="max-width:100%;margin-bottom:12px">' + list.map(function (x, i) { return '<button type="button" data-at="' + x.id + '" class="' + (x.id === cur.id ? 'on' : '') + '">' + (i === 0 ? '본 시험' : '재시험 ' + i) + ' <span style="font-size:11px;opacity:.75">' + x.score + '/' + x.total + '</span></button>'; }).join('') + '</div>' : '';
+      var head = '<div class="card" style="padding:14px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px">'
+        + '<div class="col" style="gap:2px;flex:1;min-width:180px"><b style="font-size:14px">' + esc(cur.title) + '</b><span style="font-size:11.5px;color:#7A6060">' + (cur.type === 'sa' ? '주관식' : '객관식') + ' · ' + esc(when(cur)) + (cur.timeSec ? ' · ' + U.fmtSec(cur.timeSec) + ' 걸림' : '') + '</span></div>'
+        + '<span class="serif" style="font-size:24px;color:' + (passed ? '#1B6B3A' : '#9C2F2F') + '">' + score + '<span style="font-size:12px;color:#A89898;font-family:Noto Sans KR"> / ' + ans.length + '</span></span>'
+        + '<span class="tag ' + (passed ? 't-pass' : 't-fail') + '">' + (passed ? '통과' : '미통과') + ' · 커트 ' + cur.cut + '</span></div>'
+        + (cur.editLog && cur.editLog.length ? '<div style="font-size:11.5px;color:#7A6060;margin:-4px 2px 10px">' + sv('edit', '#7A6060', 12) + ' 채점 수정 ' + cur.editLog.map(function (e) { return esc((e.by || '') + ' ' + U.md(U.ymd(new Date(e.at + (9 * 60 + new Date().getTimezoneOffset()) * 60000))) + ' (' + e.from + '→' + e.to + ')'); }).join(', ') + '</div>' : '')
+        + (diff ? '<div class="row" style="background:#FBEEDD;border-radius:12px;padding:10px 14px;gap:10px;margin-bottom:12px;flex-wrap:wrap"><span style="flex:1;min-width:200px;font-size:12.5px;color:#7A4A12;line-height:1.5"><b>바뀐 채점 기준으로는 정답인 답이 ' + diff + '개</b> 있어요. 뜻을 하나만 쓰거나 순서를 바꿔 쓴 경우예요.</span><button type="button" class="s" data-regrade style="height:36px;padding:0 14px;font-size:12px">새 기준으로 다시 채점</button></div>' : '');
+      var rows = ans.map(function (a, i) {
+        var fresh = cur.type === 'sa' && !a.ok && !a.unknown && a.given && WT.gradeSA(a.given, a.ko);
+        var orig = (cur.answers || [])[i] || {}, flipped = draft && orig.ok !== a.ok;
+        return '<div style="display:grid;grid-template-columns:26px minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.2fr) 86px;gap:10px;align-items:center;padding:9px 6px;box-shadow:inset 0 -1px 0 #F2EAE7' + (flipped ? ';background:#FFF8EC' : '') + '" class="wt-ans-row">'
+          + '<span style="width:22px;height:22px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:' + (a.ok ? '#EAF3EC' : '#F8E9E7') + '">' + sv(a.ok ? 'check' : 'x', a.ok ? '#1B6B3A' : '#9C2F2F', 11, 3) + '</span>'
+          + '<b style="font-size:13.5px;overflow-wrap:anywhere">' + esc(a.en) + '</b>'
+          + '<span style="font-size:12.5px;color:#5A4848;line-height:1.45">' + esc(a.ko) + '</span>'
+          + '<span style="font-size:13px;font-weight:700;line-height:1.45;color:' + (a.ok ? '#1B6B3A' : '#9C2F2F') + '">' + (a.unknown ? '<span style="color:#A89898;font-weight:500">모름</span>' : a.given ? esc(a.given) : '<span style="color:#A89898;font-weight:500">빈칸</span>') + (fresh ? ' <span class="tag t-run" style="margin-left:4px">새 기준 정답</span>' : '') + '</span>'
+          + '<button type="button" class="' + (a.ok ? 's' : 'o') + '" data-flip="' + i + '" style="height:32px;padding:0 10px;font-size:11.5px">' + (a.ok ? '오답으로' : '정답 인정') + '</button></div>';
+      }).join('');
+      m.body.innerHTML = tabs + head + '<div class="card" style="padding:4px 10px"><div style="display:grid;grid-template-columns:26px minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.2fr) 86px;gap:10px;padding:10px 6px 8px;font-size:11px;font-weight:800;color:#8A7B7B;box-shadow:inset 0 -1px 0 #EDE2DF" class="wt-ans-row"><span></span><span>단어</span><span>책의 뜻</span><span>학생 답</span><span></span></div>' + rows + '</div>'
+        + '<style>@media(max-width:640px){.wt-ans-row{grid-template-columns:22px minmax(0,1fr) 78px!important}.wt-ans-row>:nth-child(3){grid-column:2/4;order:5;font-size:11.5px!important}.wt-ans-row>:nth-child(4){grid-column:2/3;order:4}.wt-ans-row>:nth-child(5){grid-row:1;grid-column:3}}</style>';
+      m.foot.innerHTML = changed
+        ? '<span style="flex:1;font-size:12px;color:#7A4A12">' + (cur.answers || []).filter(function (a) { return a.ok; }).length + '점 → <b>' + score + '점</b>' + (passed !== cur.passed ? (passed ? ' · 통과로 바뀌어요' : ' · 미통과로 바뀌어요') : '') + '</span><button type="button" class="s" data-cancel style="height:42px;padding:0 16px">되돌리기</button><button type="button" class="p" data-save style="height:42px;padding:0 18px">채점 저장</button>'
+        : '<span style="flex:1;font-size:11.5px;color:#8A7B7B">이의가 맞으면 해당 단어의 [정답 인정]을 누르고 저장하세요.</span><button type="button" class="p" data-close style="height:42px;padding:0 20px">닫기</button>';
+      m.body.querySelectorAll('[data-at]').forEach(function (b) { b.onclick = function () { cur = list.filter(function (x) { return x.id === b.dataset.at; })[0]; draft = null; draw(); }; });
+      m.body.querySelectorAll('[data-flip]').forEach(function (b) { b.onclick = function () { var i = +b.dataset.flip; draft = (draft || cur.answers || []).map(function (a) { return Object.assign({}, a); }); draft[i].ok = !draft[i].ok; if ((cur.answers || [])[i] && draft.every(function (a, j) { return a.ok === cur.answers[j].ok; })) draft = null; draw(); }; });
+      var rg = m.body.querySelector('[data-regrade]'); if (rg) rg.onclick = function () { draft = (draft || cur.answers || []).map(function (a) { var o = Object.assign({}, a); if (!o.ok && !o.unknown && o.given && WT.gradeSA(o.given, o.ko)) o.ok = true; return o; }); draw(); };
+      var c = m.foot.querySelector('[data-close]'); if (c) c.onclick = m.close;
+      var cc = m.foot.querySelector('[data-cancel]'); if (cc) cc.onclick = function () { draft = null; draw(); };
+      var sb = m.foot.querySelector('[data-save]'); if (sb) sb.onclick = function () { sb.disabled = true; saveRegrade(cur, draft).then(function (nr) { U.toast('채점을 고쳐 저장했어요'); cur = nr; draft = null; list = list.map(function (x) { return x.id === nr.id ? nr : x; }); draw(); refresh(); }).catch(function (e) { sb.disabled = false; U.toast('저장하지 못했어요: ' + (e.message || e), 3000); }); };
+    }
+    draw();
+  }
+  function saveRegrade(r, answers) {
+    var score = answers.filter(function (a) { return a.ok; }).length, passed = score >= r.cut, me = ME(), prof = (me && me.profile) || {};
+    var log = (r.editLog || []).concat([{ at: Date.now(), by: prof.name || '', uid: me ? me.uid : null, from: r.score, to: score }]);
+    var up = { answers: answers, score: score, passed: passed, editLog: log };
+    if (passed) { up.handled = true; up.seen = true; }
+    var jobs = [DB.upd('wordResults', r.id, up)];
+    var a = D.assigns.filter(function (x) { return x.id === r.assignId; })[0];
+    if (a && a.lastResultId === r.id && (a.status === 'passed') !== passed) jobs.push(DB.upd('wordAssign', a.id, { status: passed ? 'passed' : 'failed', bestScore: Math.max(score, passed ? (a.bestScore || 0) : 0) }));
+    // 아직 안 본 자동 재시험: 통과로 바뀌면 취소, 여전히 미통과면 틀린 단어만 남김
+    D.assigns.filter(function (x) { return x.parentResultId === r.id && x.status === 'assigned'; }).forEach(function (x) {
+      if (passed) jobs.push(DB.del('wordAssign', x.id));
+      else { var w = answers.filter(function (q) { return !q.ok; }).map(function (q) { return { en: q.en, ko: q.ko }; }); jobs.push(DB.upd('wordAssign', x.id, { words: w, total: w.length })); }
+    });
+    if (r.studentUid && passed !== r.passed) F().push([r.studentUid], '📚 단어 Test 채점 수정', r.title + ' 점수가 ' + r.score + '점에서 ' + score + '점으로 바뀌었어요' + (passed ? '. 통과예요!' : '.'), { type: 'wordtest' });
+    return Promise.all(jobs).then(function () { return Object.assign({}, r, up); });
+  }
+
   function rvAlert(box) {
     var fails = D.results.filter(function (r) { return !r.passed; });
     if (!fails.length) { box.innerHTML = emptyCard('미통과한 학생이 없어요. 커트라인을 못 넘으면 여기에 바로 알림이 와요.'); return; }
@@ -910,7 +1015,7 @@
     if (NB.passN == null || NB.passN > chosen.length) NB.passN = Math.max(1, Math.ceil(chosen.length * ((sel.cut / Math.max(1, sel.total)) || .8)));
     var exState = existing ? (existing.status === 'passed' ? '<span class="tag t-pass">재시험 통과</span>' : existing.status === 'failed' ? '<span class="tag t-fail">재시험도 미통과</span>' : '<span class="tag t-run">재시험 배정됨 · 아직 안 봄</span>') : '';
     var mid = '<div class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0">'
-      + '<div class="row" style="gap:12px"><span class="av" style="width:42px;height:42px;font-size:15px">' + esc((sel.studentName || '?')[0]) + '</span><div class="col" style="flex:1;gap:2px"><span class="serif" style="font-size:19px">' + esc(sel.studentName) + ' 재시험 만들기</span><span style="font-size:12px;color:#7A6060">' + esc(sel.title) + ' · ' + sel.score + '/' + sel.total + ' · 커트 ' + sel.cut + '</span></div>' + exState + '</div>'
+      + '<div class="row" style="gap:12px"><span class="av" style="width:42px;height:42px;font-size:15px">' + esc((sel.studentName || '?')[0]) + '</span><div class="col" style="flex:1;gap:2px"><span class="serif" style="font-size:19px">' + esc(sel.studentName) + ' 재시험 만들기</span><span style="font-size:12px;color:#7A6060">' + esc(sel.title) + ' · ' + sel.score + '/' + sel.total + ' · 커트 ' + sel.cut + '</span></div>' + exState + '<button type="button" class="s" data-ans="' + sel.id + '" style="height:34px;padding:0 12px;font-size:12px">' + sv('eye', '#7B1D1D', 13) + '답안 보기</button></div>'
       + '<span style="font-size:12px;font-weight:800;color:#5A4848">넣을 단어 <span style="color:#7B1D1D">' + chosen.length + ' / ' + wrong.length + '</span> <span style="font-weight:500;color:#8A7B7B">· 눌러서 빼기</span></span>'
       + '<div class="row" style="flex-wrap:wrap;gap:6px">' + wrong.map(function (a) { return '<button type="button" class="chip' + (NB.off[a.en] ? ' off' : '') + '" data-w="' + esc(a.en) + '" style="padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer" title="' + esc(a.ko) + '">' + esc(a.en) + '</button>'; }).join('') + '</div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">'
