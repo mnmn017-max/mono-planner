@@ -159,13 +159,26 @@
      - '~하다' 형태 차이 허용: 포기 ↔ 포기하다 */
   function norm(s) { return String(s || '').replace(/\([^)]*\)|\[[^\]]*\]/g, '').replace(/[\s~·.,;:!?'"“”‘’\-_/()\[\]<>①-⑳]/g, '').toLowerCase(); }
   function normKeep(s) { return norm(String(s || '').replace(/[()\[\]]/g, ' ')); }
+  var PJ = [['을', '를'], ['이', '가'], ['은', '는'], ['으로', '로'], ['와', '과'], ['에', '에게']];
   function variants(part) {
-    var out = {}, base = [norm(part), normKeep(part)];
-    base.forEach(function (v) {
-      if (!v) return;
-      out[v] = 1;
-      if (/하다$/.test(v) && v.length > 2) out[v.slice(0, -2)] = 1; else out[v + '하다'] = 1;
-      if (/한$/.test(v) && v.length > 1) out[v.slice(0, -1)] = 1;
+    var out = {}, forms = [part];
+    // 협박(위협)하다 → 위협하다 : 괄호가 앞말을 바꿔 쓸 수 있다는 뜻일 때 (두 글자 이상끼리)
+    var m = /([가-힣]{2,})\(([가-힣]{2,})\)/.exec(part);
+    if (m) forms.push(part.replace(m[0], m[2]));
+    // ~을/를 · ~이/가 같은 조사 차이, 앞의 '~조사'를 빼고 써도 정답
+    forms.slice().forEach(function (f) {
+      var p = /^\s*\(?~\s*([가-힣]{1,2})\)?\s+(.+)$/.exec(f);
+      if (!p) return;
+      forms.push(p[2]);
+      PJ.forEach(function (pair) { var i = pair.indexOf(p[1]); if (i >= 0) forms.push('~' + pair[1 - i] + ' ' + p[2]); });
+    });
+    forms.forEach(function (f) {
+      [norm(f), normKeep(f)].forEach(function (v) {
+        if (!v) return;
+        out[v] = 1;
+        if (/하다$/.test(v) && v.length > 2) out[v.slice(0, -2)] = 1; else out[v + '하다'] = 1;
+        if (/한$/.test(v) && v.length > 1) out[v.slice(0, -1)] = 1;
+      });
     });
     return Object.keys(out).filter(function (v) { return v.length >= 1; });
   }
@@ -181,6 +194,9 @@
     // [-out 계약을 넘겨주다, 위탁하다]처럼 대괄호로 묶인 덧붙임 뜻은 안쪽을 다시 나눔
     var res = [];
     out.forEach(function (p) { p = p.trim(); var m = /^\[(.*)\]$/.exec(p); if (m) WT.meanings(m[1].replace(/^[-a-zA-Z\s]+/, '')).forEach(function (x) { res.push(x); }); else res.push(p); });
+    var res2 = [];
+    res.forEach(function (p) { var tk = p.trim().split(/\s+(?![^(\[]*[)\]])/); if (tk.length > 1 && tk.every(function (t) { return /다$/.test(t) && norm(t).length >= 2; })) tk.forEach(function (t) { res2.push(t); }); else res2.push(p); });
+    res = res2;
     return res.map(function (p) { return p.trim(); }).filter(function (p) { return norm(p) || normKeep(p); });
   };
   WT.gradeSA = function (given, ko) {
