@@ -218,6 +218,47 @@
     return seg(0, 0);
   };
 
+  /* 재시험 · 복습 규칙
+     - 재시험: 틀린 단어 전부 + 맞힌 단어 일부를 섞어 10문항 안팎(어느 게 오답이었는지 모르게)
+       통과 = 틀렸던 단어는 모두 맞히고 + 전체 90% 이상
+     - 열리는 때: 본 시험에서 떨어지면 3시간 뒤(밤 10시~아침 7시에 걸리면 아침 7시), 재시험에서 또 떨어지면 다음 날 아침 7시
+     - 복습: 본 시험에서 틀린 단어는 3일 뒤 시험에 '복습 문항'으로 최대 5개 섞여 나옴(점수·통과와 별개, 맞히면 끝, 틀리면 3일 뒤 또) */
+  WT.RE = { size: 10, pass: 90, delayH: 3, nightFrom: 22, morning: 7, reviewDays: 3, reviewMax: 5 };
+  function kstParts(ms) { var d = new Date(ms + 9 * 3600e3); return { date: d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0'), h: d.getUTCHours() }; }
+  WT.kstParts = kstParts;
+  WT.retestOpen = function (now, chained) {
+    var R = WT.RE, p = kstParts(now);
+    if (chained) { var nd = addDays(p.date, 1); return { date: nd, openAt: kstMs(nd, R.morning, 0) }; }
+    var t = now + R.delayH * 3600e3, q = kstParts(t);
+    if (q.h >= R.nightFrom) { var d2 = addDays(q.date, 1); return { date: d2, openAt: kstMs(d2, R.morning, 0) }; }
+    if (q.h < R.morning) return { date: q.date, openAt: kstMs(q.date, R.morning, 0) };
+    return { date: q.date, openAt: t };
+  };
+  WT.buildRetest = function (answers) {
+    var R = WT.RE, wrong = answers.filter(function (x) { return !x.ok; }), right = answers.filter(function (x) { return x.ok; });
+    var extra = Math.min(right.length, Math.max(R.size - wrong.length, Math.ceil(wrong.length / 2)));
+    var words = shuffle(wrong.concat(shuffle(right).slice(0, extra))).map(function (x) { return { en: x.en, ko: x.ko }; });
+    var must = wrong.map(function (x) { return x.en; });
+    return { words: words, must: must, cutN: Math.max(must.length, Math.ceil(words.length * R.pass / 100)) };
+  };
+  WT.passOf = function (answers, cut, must) {
+    var score = answers.filter(function (x) { return x.ok; }).length;
+    var missed = (must || []).filter(function (en) { return answers.some(function (x) { return x.en === en && !x.ok; }); });
+    return { score: score, passed: score >= cut && !missed.length, missed: missed };
+  };
+  /* 복습할 단어: 본 시험(재시험 제외)에서 틀린 뒤 복습 문항으로 맞히지 못한 단어 중 3일 지난 것 */
+  WT.reviewDue = function (results, today) {
+    var R = WT.RE, pend = {};
+    results.slice().sort(function (a, b) { return tsMs(a.createdAt) - tsMs(b.createdAt); }).forEach(function (r) {
+      var d = r.date || today;
+      if (r.kind !== 'retest') (r.answers || []).forEach(function (x) { if (!x.ok) pend[x.en] = { en: x.en, ko: x.ko, date: d }; else if (pend[x.en] && pend[x.en].date < d) delete pend[x.en]; });
+      (r.review || []).forEach(function (x) { if (x.ok) delete pend[x.en]; else pend[x.en] = { en: x.en, ko: x.ko, date: d }; });
+    });
+    var lim = addDays(today, -R.reviewDays);
+    return Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (x) { return x.date <= lim; }).sort(function (a, b) { return a.date.localeCompare(b.date); });
+  };
+  WT.hm = function (ms) { var d = new Date(ms + 9 * 3600e3), h = d.getUTCHours(), m = d.getUTCMinutes(); return (h < 12 ? '오전 ' : '오후 ') + (h % 12 || 12) + ':' + String(m).padStart(2, '0'); };
+
   /* ------------------------------------------------------------------ 데이터 */
   var DB = {};
   function col(name) { return F().collection(F().db, name); }
@@ -795,10 +836,11 @@
     var tests = resultTests();
     if (!S.resTestId || !testById(S.resTestId)) S.resTestId = tests[0] ? tests[0].id : null;
     var pending = D.results.filter(function (r) { return !r.passed && !r.handled; }).length;
-    var tabs = [['student', '학생별'], ['word', '단어별 오답률'], ['heat', '점수 히트맵'], ['alert', '미통과 알림'], ['report', '개인 리포트']];
-    var sel = (S.resView === 'heat' || S.resView === 'alert' || S.resView === 'report') ? '' :
+    var reLive = D.assigns.filter(function (a) { return a.kind === 'retest' && a.status === 'assigned'; }).length;
+    var tabs = [['student', '학생별'], ['retest', '재시험 현황'], ['word', '단어별 오답률'], ['heat', '점수 히트맵'], ['alert', '미통과 알림'], ['report', '개인 리포트']];
+    var sel = (S.resView === 'heat' || S.resView === 'alert' || S.resView === 'report' || S.resView === 'retest') ? '' :
       '<select class="inp" id="wt-rtest" style="height:40px;padding:0 12px;font-size:13px;font-weight:800;max-width:100%">' + (tests.length ? tests.map(function (t) { var f = folderById(t.folderId); return '<option value="' + t.id + '"' + (t.id === S.resTestId ? ' selected' : '') + '>' + esc(t.title) + (f ? ' · ' + esc(f.name) : '') + ' · ' + (t.type === 'sa' ? '주관식' : '객관식') + '</option>'; }).join('') : '<option>아직 결과가 없어요</option>') + '</select>';
-    v.innerHTML = '<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px"><div class="well seg scroll" style="max-width:100%">' + tabs.map(function (t) { return '<button type="button" data-rv="' + t[0] + '" class="' + (S.resView === t[0] ? 'on' : '') + '">' + t[1] + (t[0] === 'alert' && pending ? '<span style="min-width:17px;height:17px;border-radius:9px;background:linear-gradient(180deg,#C25555,#9C2F2F);color:#fff;font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;padding:0 5px">' + pending + '</span>' : '') + '</button>'; }).join('') + '</div><div class="row" style="gap:8px;flex-wrap:wrap">' + sel + '<button type="button" class="s" data-rprint style="height:40px;padding:0 14px;font-size:12.5px">' + sv('print', '#7B1D1D', 14) + '성적표 인쇄</button></div></div><div id="wt-rv"></div>';
+    v.innerHTML = '<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px"><div class="well seg scroll" style="max-width:100%">' + tabs.map(function (t) { return '<button type="button" data-rv="' + t[0] + '" class="' + (S.resView === t[0] ? 'on' : '') + '">' + t[1] + (t[0] === 'alert' && pending ? '<span style="min-width:17px;height:17px;border-radius:9px;background:linear-gradient(180deg,#C25555,#9C2F2F);color:#fff;font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;padding:0 5px">' + pending + '</span>' : '') + (t[0] === 'retest' && reLive ? '<span style="min-width:17px;height:17px;border-radius:9px;background:linear-gradient(180deg,#D08A4A,#A65A12);color:#fff;font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;padding:0 5px">' + reLive + '</span>' : '') + '</button>'; }).join('') + '</div><div class="row" style="gap:8px;flex-wrap:wrap">' + (S.resView === 'retest' ? '' : sel) + '<button type="button" class="s" data-rprint style="height:40px;padding:0 14px;font-size:12.5px">' + sv('print', '#7B1D1D', 14) + '성적표 인쇄</button></div></div><div id="wt-rv"></div>';
     v.querySelectorAll('[data-rv]').forEach(function (b) { b.onclick = function () { S.resView = b.dataset.rv; render(); }; });
     var rs = v.querySelector('#wt-rtest'); if (rs) rs.onchange = function () { S.resTestId = rs.value; render(); };
     var rpb = v.querySelector('[data-rprint]'); if (rpb) rpb.onclick = function () {
@@ -812,6 +854,7 @@
       openAnswers(el.dataset.ans);
     });
     if (S.resView === 'student') rvStudent(box);
+    else if (S.resView === 'retest') rvRetest(box);
     else if (S.resView === 'word') rvWord(box);
     else if (S.resView === 'heat') rvHeat(box);
     else if (S.resView === 'alert') rvAlert(box);
@@ -834,6 +877,7 @@
     function card(x, fl) {
       var r = x.r;
       return '<div class="card" data-ans="' + r.id + '" title="눌러서 답안 보기" style="padding:11px 13px;border-radius:13px;display:flex;flex-direction:column;gap:5px;cursor:pointer"><div class="row" style="gap:9px"><span class="av" style="width:28px;height:28px;font-size:11px">' + esc(x.name[0] || '?') + '</span><b style="flex:1;font-size:13px">' + esc(x.name) + '</b><span class="serif" style="font-size:17px;color:' + (r.passed ? '#1B6B3A' : '#9C2F2F') + '">' + r.score + '<span style="font-size:10px;color:#A89898;font-family:Noto Sans KR"> /' + r.total + '</span></span>' + (fl ? '<button type="button" class="o" data-sendre="' + r.id + '" aria-label="재시험 보내기" style="width:30px;height:30px;border-radius:9px;margin-left:2px">' + sv('send', '#fff', 12) + '</button>' : '') + '</div>' + cutBar(r.score, r.total, r.cut, 7)
+        + (function () { if (r.passed) return ''; var cs = chains().filter(function (c) { return c.root && c.root.id === x.a.id; })[0]; if (!cs) return ''; var st = RT_ST[cs.state], lr = cs.last.lastResultId ? resultById(cs.last.lastResultId) : null; return '<div class="row" style="gap:6px;font-size:11px"><span class="tag ' + st[1] + '">재시험 ' + cs.steps.length + (cs.state === 'wait' ? ' · ' + WT.hm(cs.last.openAt) + ' 열림' : ' · ' + st[0].split(' ·')[0]) + '</span>' + (lr ? '<span style="color:#5A4848;font-weight:700">' + lr.score + '/' + lr.total + '</span>' : '') + '</div>'; })()
         + '<div class="row" style="justify-content:space-between;font-size:10px;color:#8A7B7B"><span>' + U.fmtSec(r.timeSec) + '</span><span style="font-weight:800;color:' + (r.passed ? '#1B6B3A' : '#9C2F2F') + '">' + (r.passed ? '+' + (r.score - r.cut) + ' 여유' : (r.cut - r.score) + '개 부족') + '</span></div></div>';
     }
     function head(tt, c, n) { return '<div class="row" style="gap:8px;padding:2px 4px 8px"><span style="width:9px;height:9px;border-radius:5px;background:' + c + ';box-shadow:0 0 0 3px ' + c + '22"></span><b style="font-size:13px">' + tt + '</b><span style="font-size:12px;color:#8A7B7B">' + n + '명</span></div>'; }
@@ -940,6 +984,55 @@
   /* --- 미통과 알림 (왼쪽 알림함 A + 가운데 재시험 만들기 + 오른쪽 받는 순서 B) */
   var NB = null;
   function relTime(ms) { var d = Date.now() - ms, mi = Math.round(d / 60000); if (mi < 1) return '방금'; if (mi < 60) return mi + '분 전'; var h = Math.round(mi / 60); if (h < 24) return h + '시간 전'; return Math.round(h / 24) + '일 전'; }
+  /* --- 재시험 현황: 본 시험 → 재시험 1 → 재시험 2 … 를 한 줄로 */
+  function assignById(id) { for (var i = 0; i < D.assigns.length; i++) if (D.assigns[i].id === id) return D.assigns[i]; return null; }
+  function resultById(id) { for (var i = 0; i < D.results.length; i++) if (D.results[i].id === id) return D.results[i]; return null; }
+  function rootOfAssign(a) { var g = 0; while (a && a.kind === 'retest' && g++ < 20) { var p = a.parentAssignId ? assignById(a.parentAssignId) : null; if (!p) { var pr = a.parentResultId ? resultById(a.parentResultId) : null; p = pr ? assignById(pr.assignId) : null; } if (!p) break; a = p; } return a; }
+  function chains() {
+    var m = {};
+    D.assigns.filter(function (a) { return a.kind === 'retest'; }).forEach(function (a) { var r = rootOfAssign(a); var k = r ? r.id : a.id; (m[k] = m[k] || { root: r && r.kind !== 'retest' ? r : null, steps: [] }).steps.push(a); });
+    return Object.keys(m).map(function (k) {
+      var c = m[k]; c.steps.sort(function (a, b) { return U.tsMs(a.createdAt) - U.tsMs(b.createdAt); });
+      var last = c.steps[c.steps.length - 1], now = Date.now(), today = U.todayStr();
+      c.first = c.root ? resultById(c.root.lastResultId) || D.results.filter(function (r) { return r.assignId === c.root.id; })[0] : resultById(c.steps[0].parentResultId);
+      c.name = (c.root && c.root.studentName) || last.studentName || stuName(last.studentUid);
+      c.title = String((c.root && c.root.title) || last.title).replace(/\s*재시험$/, '');
+      c.state = last.status === 'passed' ? 'pass' : last.status === 'failed' ? 'fail' : (last.openAt || 0) > now ? 'wait' : last.date < today ? 'late' : 'open';
+      c.last = last; c.when = Math.max(U.tsMs(last.createdAt), last.doneAt || 0, last.openAt || 0);
+      return c;
+    });
+  }
+  var RT_ST = { wait: ['열리기 전', 't-wait'], open: ['응시 가능', 't-run'], late: ['밀림', 't-fail'], pass: ['통과', 't-pass'], fail: ['미통과 · 다음 재시험 대기', 't-fail'] };
+  function rvRetest(box) {
+    var all = chains(), today = U.todayStr(), now = Date.now();
+    if (!all.length) { box.innerHTML = emptyCard('아직 재시험이 없어요. 학생이 커트라인을 못 넘으면 여기에 바로 나타나요.'); return; }
+    var f = S.rtFilter || 'live';
+    var isLive = function (c) { return c.state === 'wait' || c.state === 'open' || c.state === 'late' || (c.state === 'fail'); };
+    var doneToday = function (c) { return c.state === 'pass' && c.last.doneAt && U.ymd(new Date(c.last.doneAt + (9 * 60 + new Date().getTimezoneOffset()) * 60000)) === today; };
+    var list = all.filter(function (c) { return f === 'live' ? isLive(c) : f === 'today' ? doneToday(c) : now - c.when < 14 * 864e5; });
+    var ord = { late: 0, open: 1, fail: 2, wait: 3, pass: 4 };
+    list.sort(function (a, b) { return ord[a.state] - ord[b.state] || (a.state === 'wait' ? (a.last.openAt || 0) - (b.last.openAt || 0) : b.when - a.when); });
+    var cnt = function (st) { return all.filter(function (c) { return c.state === st; }).length; };
+    function stepChip(a, i) {
+      var r = a.lastResultId ? resultById(a.lastResultId) : null, st = a.status === 'passed' ? 'pass' : a.status === 'failed' ? 'fail' : (a.openAt || 0) > now ? 'wait' : a.date < today ? 'late' : 'open';
+      var c = { pass: ['#EAF3EC', '#1B6B3A'], fail: ['#F8E9E7', '#9C2F2F'], wait: ['#EFEAE7', '#7A6A6A'], open: ['#FBEEDD', '#A65A12'], late: ['#F8E9E7', '#9C2F2F'] }[st];
+      var sub = r ? r.score + '/' + r.total + (r.missed ? ' · 오답 다시 틀림' : '') : st === 'wait' ? (a.date === today ? '오늘 ' : U.md(a.date) + ' ') + WT.hm(a.openAt) + ' 열림' : st === 'late' ? U.md(a.date) + ' 마감 지남' : '응시 가능 · 자정까지';
+      return '<button type="button"' + (r ? ' data-ans="' + r.id + '"' : '') + ' title="' + esc((a.must ? '틀렸던 ' + a.must.length + '단어 + 섞은 ' + (a.mixed || 0) + '단어' : a.total + '단어') + (a.auto ? ' · 자동' : ' · 선생님이 보냄')) + '" style="border:0;font-family:inherit;cursor:' + (r ? 'pointer' : 'default') + ';display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 11px;border-radius:10px;background:' + c[0] + ';box-shadow:inset 0 0 0 1px rgba(0,0,0,.05);min-width:104px"><span style="font-size:10.5px;font-weight:800;color:' + c[1] + '">재시험 ' + (i + 1) + (a.auto ? '' : ' · 선생님') + '</span><span style="font-size:12px;font-weight:700;color:#1A1010;white-space:nowrap">' + esc(sub) + '</span></button>';
+    }
+    function row(c) {
+      var st = RT_ST[c.state], arrow = '<span style="color:#C9B9B9;flex:none">' + sv('right', '#C9B9B9', 12) + '</span>';
+      var first = c.first ? '<button type="button" data-ans="' + c.first.id + '" style="border:0;font-family:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 11px;border-radius:10px;background:#fff;box-shadow:inset 0 0 0 1px #EDE2DF;min-width:88px"><span style="font-size:10.5px;font-weight:800;color:#8A7B7B">본 시험</span><span style="font-size:12px;font-weight:700;color:#9C2F2F">' + c.first.score + '/' + c.first.total + '</span></button>' : '';
+      return '<div class="card" style="padding:12px 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div class="row" style="width:190px;flex:none;gap:10px;min-width:0"><span class="av" style="width:34px;height:34px;font-size:13px">' + esc((c.name || '?')[0]) + '</span><div class="col" style="gap:1px;min-width:0"><b style="font-size:14px">' + esc(c.name) + '</b><span style="font-size:11px;color:#8A7B7B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(c.title) + '</span></div></div>'
+        + '<div class="scroll" style="flex:1;min-width:0;display:flex;align-items:center;gap:6px;padding:2px">' + first + c.steps.map(function (a, i) { return arrow + stepChip(a, i); }).join('') + '</div>'
+        + '<span class="tag ' + st[1] + '" style="flex:none">' + st[0] + '</span></div>';
+    }
+    var seg = [['live', '진행 중'], ['today', '오늘 통과'], ['all', '최근 2주']].map(function (x) { return '<button type="button" data-rtf="' + x[0] + '" class="' + (f === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('');
+    box.innerHTML = '<div class="wt-kpis" style="margin-bottom:12px">' + kp('응시 가능', cnt('open') + cnt('late') + '명', cnt('late') ? '밀림 ' + cnt('late') + '명' : '지금 볼 수 있는 재시험', '#A65A12') + kp('열리기 전', cnt('wait') + '명', '3시간 뒤·다음 날 아침에 열려요', '#1A1010') + kp('오늘 통과', all.filter(doneToday).length + '명', '', '#1B6B3A') + kp('2번 이상 미통과', all.filter(function (c) { return c.steps.filter(function (a) { return a.status === 'failed'; }).length >= 2 && c.state !== 'pass'; }).length + '명', '직접 확인이 필요한 학생', '#9C2F2F') + '</div>'
+      + '<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px"><div class="well seg">' + seg + '</div><span style="font-size:11.5px;color:#8A7B7B">점수 칸을 누르면 답안을 볼 수 있어요</span></div>'
+      + (list.length ? '<div class="col" style="gap:8px">' + list.map(row).join('') + '</div>' : emptyCard(f === 'live' ? '진행 중인 재시험이 없어요' : f === 'today' ? '오늘 재시험을 통과한 학생이 아직 없어요' : '최근 2주 동안 재시험이 없어요'));
+    box.querySelectorAll('[data-rtf]').forEach(function (b) { b.onclick = function () { S.rtFilter = b.dataset.rtf; rvRetest(box); }; });
+  }
+
   /* --- 답안 전체 보기 · 채점 바로잡기 (이의 제기 확인용) */
   function attemptsOf(r) {
     return D.results.filter(function (x) { return x.studentUid === r.studentUid && (r.testId ? x.testId === r.testId : x.assignId === r.assignId); })
@@ -952,7 +1045,7 @@
     var cur = r, draft = null;
     function when(x) { var t = U.tsMs(x.createdAt); if (!t) return x.date ? U.md(x.date) : ''; var d = new Date(t + (9 * 60 + new Date().getTimezoneOffset()) * 60000); return U.md(U.ymd(d)) + ' ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
     function draw() {
-      var ans = draft || cur.answers || [], score = ans.filter(function (a) { return a.ok; }).length, passed = score >= cur.cut, changed = !!draft;
+      var ans = draft || cur.answers || [], po = WT.passOf(ans, cur.cut, cur.must), score = po.score, passed = po.passed, changed = !!draft;
       var diff = cur.type === 'sa' ? ans.filter(function (a) { return !a.ok && !a.unknown && a.given && WT.gradeSA(a.given, a.ko); }).length : 0;
       var tabs = list.length > 1 ? '<div class="well seg scroll" style="max-width:100%;margin-bottom:12px">' + list.map(function (x, i) { return '<button type="button" data-at="' + x.id + '" class="' + (x.id === cur.id ? 'on' : '') + '">' + (i === 0 ? '본 시험' : '재시험 ' + i) + ' <span style="font-size:11px;opacity:.75">' + x.score + '/' + x.total + '</span></button>'; }).join('') + '</div>' : '';
       var head = '<div class="card" style="padding:14px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px">'
@@ -966,12 +1059,13 @@
         var orig = (cur.answers || [])[i] || {}, flipped = draft && orig.ok !== a.ok;
         return '<div style="display:grid;grid-template-columns:26px minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.2fr) 86px;gap:10px;align-items:center;padding:9px 6px;box-shadow:inset 0 -1px 0 #F2EAE7' + (flipped ? ';background:#FFF8EC' : '') + '" class="wt-ans-row">'
           + '<span style="width:22px;height:22px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:' + (a.ok ? '#EAF3EC' : '#F8E9E7') + '">' + sv(a.ok ? 'check' : 'x', a.ok ? '#1B6B3A' : '#9C2F2F', 11, 3) + '</span>'
-          + '<b style="font-size:13.5px;overflow-wrap:anywhere">' + esc(a.en) + '</b>'
+          + '<b style="font-size:13.5px;overflow-wrap:anywhere">' + esc(a.en) + ((cur.must || []).indexOf(a.en) >= 0 ? ' <span style="font-size:9.5px;font-weight:800;color:#9C2F2F;background:#F8E9E7;border-radius:4px;padding:1px 5px;vertical-align:2px">오답</span>' : '') + '</b>'
           + '<span style="font-size:12.5px;color:#5A4848;line-height:1.45">' + esc(a.ko) + '</span>'
           + '<span style="font-size:13px;font-weight:700;line-height:1.45;color:' + (a.ok ? '#1B6B3A' : '#9C2F2F') + '">' + (a.unknown ? '<span style="color:#A89898;font-weight:500">모름</span>' : a.given ? esc(a.given) : '<span style="color:#A89898;font-weight:500">빈칸</span>') + (fresh ? ' <span class="tag t-run" style="margin-left:4px">새 기준 정답</span>' : '') + '</span>'
           + '<button type="button" class="' + (a.ok ? 'g' : 'o') + '" data-flip="' + i + '" style="height:32px;padding:0 10px;font-size:11.5px' + (a.ok ? ';background:transparent;box-shadow:none;color:#A89898;font-weight:600' : '') + '">' + (a.ok ? '오답으로' : '정답 인정') + '</button></div>';
       }).join('');
-      m.body.innerHTML = tabs + head + '<div class="card" style="padding:4px 10px"><div style="display:grid;grid-template-columns:26px minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.2fr) 86px;gap:10px;padding:10px 6px 8px;font-size:11px;font-weight:800;color:#8A7B7B;box-shadow:inset 0 -1px 0 #EDE2DF" class="wt-ans-row"><span></span><span>단어</span><span>책의 뜻</span><span>학생 답</span><span></span></div>' + rows + '</div>'
+      var rvList = cur.review && cur.review.length ? '<div class="card" style="padding:12px 16px;margin-top:12px"><b style="font-size:12.5px">복습 문항 ' + cur.review.filter(function (a) { return a.ok; }).length + '/' + cur.review.length + '</b><span style="font-size:11px;color:#8A7B7B"> · 3일 전에 틀린 단어, 점수와 별개</span><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + cur.review.map(function (a) { return '<span class="tag ' + (a.ok ? 't-pass' : 't-fail') + '" title="' + esc(a.ko) + '">' + esc(a.en) + ' · ' + esc(a.unknown ? '모름' : a.given || '빈칸') + '</span>'; }).join('') + '</div></div>' : '';
+      m.body.innerHTML = tabs + head + '<div class="card" style="padding:4px 10px"><div style="display:grid;grid-template-columns:26px minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.2fr) 86px;gap:10px;padding:10px 6px 8px;font-size:11px;font-weight:800;color:#8A7B7B;box-shadow:inset 0 -1px 0 #EDE2DF" class="wt-ans-row"><span></span><span>단어</span><span>책의 뜻</span><span>학생 답</span><span></span></div>' + rows + '</div>' + rvList
         + '<style>@media(max-width:640px){.wt-ans-row{grid-template-columns:22px minmax(0,1fr) 78px!important}.wt-ans-row>:nth-child(3){grid-column:2/4;order:5;font-size:11.5px!important}.wt-ans-row>:nth-child(4){grid-column:2/3;order:4}.wt-ans-row>:nth-child(5){grid-row:1;grid-column:3}}</style>';
       m.foot.innerHTML = changed
         ? '<span style="flex:1;font-size:12px;color:#7A4A12">' + (cur.answers || []).filter(function (a) { return a.ok; }).length + '점 → <b>' + score + '점</b>' + (passed !== cur.passed ? (passed ? ' · 통과로 바뀌어요' : ' · 미통과로 바뀌어요') : '') + '</span><button type="button" class="s" data-cancel style="height:42px;padding:0 16px">되돌리기</button><button type="button" class="p" data-save style="height:42px;padding:0 18px">채점 저장</button>'
@@ -986,9 +1080,9 @@
     draw();
   }
   function saveRegrade(r, answers) {
-    var score = answers.filter(function (a) { return a.ok; }).length, passed = score >= r.cut, me = ME(), prof = (me && me.profile) || {};
+    var po = WT.passOf(answers, r.cut, r.must), score = po.score, passed = po.passed, me = ME(), prof = (me && me.profile) || {};
     var log = (r.editLog || []).concat([{ at: Date.now(), by: prof.name || '', uid: me ? me.uid : null, from: r.score, to: score }]);
-    var up = { answers: answers, score: score, passed: passed, editLog: log };
+    var up = { answers: answers, score: score, passed: passed, missed: po.missed.length ? po.missed : null, editLog: log };
     if (passed) { up.handled = true; up.seen = true; }
     var jobs = [DB.upd('wordResults', r.id, up)];
     var a = D.assigns.filter(function (x) { return x.id === r.assignId; })[0];
@@ -996,6 +1090,7 @@
     // 아직 안 본 자동 재시험: 통과로 바뀌면 취소, 여전히 미통과면 틀린 단어만 남김
     D.assigns.filter(function (x) { return x.parentResultId === r.id && x.status === 'assigned'; }).forEach(function (x) {
       if (passed) jobs.push(DB.del('wordAssign', x.id));
+      else if (x.must) { var b = WT.buildRetest(answers); jobs.push(DB.upd('wordAssign', x.id, { words: b.words, total: b.words.length, must: b.must, mixed: b.words.length - b.must.length, cutN: b.cutN, cutPct: Math.round(b.cutN / b.words.length * 100) })); }
       else { var w = answers.filter(function (q) { return !q.ok; }).map(function (q) { return { en: q.en, ko: q.ko }; }); jobs.push(DB.upd('wordAssign', x.id, { words: w, total: w.length })); }
     });
     if (r.studentUid && passed !== r.passed) F().push([r.studentUid], '📚 단어 Test 채점 수정', r.title + ' 점수가 ' + r.score + '점에서 ' + score + '점으로 바뀌었어요' + (passed ? '. 통과예요!' : '.'), { type: 'wordtest' });
@@ -1204,7 +1299,8 @@
     var rest = open.filter(function (a) { return a.kind !== 'retest'; }).sort(function (a, b) { return a.date.localeCompare(b.date) || (a.seq || 0) - (b.seq || 0); });
     var lockByRetest = re.length && rest.some(function (a) { return a.retestFirst; });
     var donePassed = MY.assigns.filter(function (a) { return a.date === today && a.status === 'passed'; });
-    return { re: re, rest: rest, lock: lockByRetest, passed: donePassed };
+    var soon = MY.assigns.filter(function (a) { return a.kind === 'retest' && a.status === 'assigned' && a.date === today && (a.openAt || 0) > now; });
+    return { re: re, rest: rest, lock: lockByRetest, passed: donePassed, soon: soon };
   }
   WT.myTodayCount = function () { var t = todayTasks(); return t.re.length + t.rest.length; };
 
@@ -1227,12 +1323,14 @@
       function row(a, locked) {
         var n = totalOf(a), isRe = a.kind === 'retest', late = a.date < U.todayStr();
         var tag = isRe ? '<span style="font-size:9px;font-weight:800;color:#fff;background:linear-gradient(180deg,#C25555,#9C2F2F);border-radius:4px;padding:2px 6px">재시험</span>' : '<span style="font-size:9px;font-weight:800;color:#fff;background:linear-gradient(180deg,#922B2B,#6E1818);border-radius:4px;padding:2px 6px">필수</span>';
-        var sub = (a.type === 'sa' ? '주관식 ' : '객관식 ') + n + '문항 · ' + cutOfA(a) + '개 이상 통과' + (late ? ' · <b style="color:#9C2F2F">' + U.md(a.date) + ' 밀림</b>' : ' · 통과해야 완료 체크돼요');
-        if (locked) sub = '재시험을 먼저 통과하면 열려요';
+        var sub = (a.type === 'sa' ? '주관식 ' : '객관식 ') + n + '문항 · ' + (a.must ? '틀렸던 ' + a.must.length + '단어 모두 + ' : '') + cutOfA(a) + '개 이상 통과' + (late ? ' · <b style="color:#9C2F2F">' + U.md(a.date) + ' 밀림</b>' : ' · 통과해야 완료 체크돼요');
+        if (locked === 'soon') sub = WT.hm(a.openAt) + '에 열려요 · 틀린 단어를 다시 외워 두세요';
+        else if (locked) sub = '재시험을 먼저 통과하면 열려요';
         return '<div style="display:flex;align-items:center;gap:10px;padding:10px 10px;margin:0 0 6px;border-radius:10px;background:' + (isRe ? '#FBF1EF' : '#FBF4F1') + ';box-shadow:inset 3px 0 0 ' + (isRe ? '#9C2F2F' : '#7B1D1D') + (locked ? ';opacity:.6' : '') + '"><span style="width:17px;height:17px;border-radius:5px;border:2px solid ' + (isRe ? '#9C2F2F' : '#7B1D1D') + ';flex:none"></span><div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0"><div style="display:flex;align-items:center;gap:6px;min-width:0"><span style="font-size:13px;font-weight:800;color:#1A1010;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">단어 Test · ' + esc(a.title) + '</span>' + tag + '</div><span style="font-size:11px;color:#7A6060">' + sub + '</span></div>'
           + '<button type="button" class="' + (isRe ? 'o' : 'p') + '" data-go="' + a.id + '" style="height:32px;padding:0 13px;font-size:12px;border-radius:9px;flex:none"' + (locked ? ' disabled' : '') + '>' + (locked ? '잠김' : '응시') + '</button></div>';
       }
       t.re.forEach(function (a) { rows += row(a, false); });
+      (t.soon || []).forEach(function (a) { rows += row(a, 'soon'); });
       t.rest.slice(0, 3).forEach(function (a) { rows += row(a, t.lock); });
       if (t.rest.length > 3) rows += '<div style="font-size:11px;color:#9C2F2F;font-weight:700;padding:0 4px 8px">밀린 단어 Test ' + (t.rest.length - 3) + '개 더 있어요 · 시험 탭에서 확인</div>';
       t.passed.forEach(function (a) { if (a.kind === 'retest') return; rows += '<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;margin:0 0 6px;border-radius:10px;background:#F3F8F4"><span style="width:17px;height:17px;border-radius:5px;background:linear-gradient(180deg,#2A8250,#1B6B3A);display:flex;align-items:center;justify-content:center;flex:none">' + sv('check', '#fff', 11, 3) + '</span><span style="flex:1;font-size:12.5px;color:#5A7A64;text-decoration:line-through">단어 Test · ' + esc(a.title) + '</span><span style="font-size:11px;font-weight:800;color:#1B6B3A">통과 ' + (a.bestScore != null ? a.bestScore + '/' + totalOf(a) : '') + '</span></div>'; });
@@ -1253,7 +1351,7 @@
         var n = totalOf(a), btn = '';
         if (kind === 'now') btn = '<button type="button" class="' + (a.kind === 'retest' ? 'o' : 'p') + '" data-go="' + a.id + '" style="height:34px;padding:0 14px;font-size:12px"' + (t.lock && a.kind !== 'retest' ? ' disabled' : '') + '>' + (t.lock && a.kind !== 'retest' ? '잠김' : '응시') + '</button>';
         else if (kind === 'done') btn = '<span class="tag ' + (a.status === 'passed' ? 't-pass' : 't-fail') + '">' + (a.status === 'passed' ? '통과' : '재시험') + ' ' + (a.bestScore != null ? a.bestScore + '/' + n : '') + '</span>';
-        else btn = '<span class="tag t-wait">' + U.md(a.date) + ' 공개</span>';
+        else btn = '<span class="tag t-wait">' + (a.date === U.todayStr() ? '오늘' : U.md(a.date)) + (a.openAt ? ' ' + WT.hm(a.openAt) : '') + ' 열림</span>';
         return '<div class="row" style="padding:11px 4px;box-shadow:inset 0 -1px 0 #F6EFED;gap:10px"><span style="width:34px;height:34px;border-radius:10px;background:' + (a.kind === 'retest' ? '#F8E9E7' : '#F6EEEC') + ';display:flex;align-items:center;justify-content:center;flex:none">' + sv(a.kind === 'retest' ? 'retry' : 'book', a.kind === 'retest' ? '#9C2F2F' : '#B0895A', 16) + '</span><div class="col" style="flex:1;gap:2px;min-width:0"><b style="font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(a.title) + '</b><span style="font-size:11px;color:#8A7B7B">' + (a.type === 'sa' ? '주관식' : '객관식') + ' ' + n + '문항 · 커트 ' + cutOfA(a) + (kind === 'now' && a.date < today ? ' · <b style="color:#9C2F2F">밀림</b>' : '') + '</span></div>' + btn + '</div>';
       }
       var nowList = t.re.concat(t.rest);
@@ -1305,13 +1403,20 @@
           U.toast('단어가 없는 시험이에요. 선생님께 알려 주세요'); return;
         }
         var key = 'wt_sess_' + asg.id, saved = null; try { saved = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { }
-        if (saved && saved.qs && saved.qs.length === words.length) T = saved;
-        else {
-          var pool = poolFor(asg, words);
-          T = { id: asg.id, qs: U.shuffle(words).map(function (w) { return { en: w.en, ko: w.ko, opts: asg.type === 'sa' ? null : makeOptions(w, pool), ans: null, unknown: false }; }), cur: 0, start: Date.now() };
-        }
-        T.a = asg; T.key = key; T.type = asg.type === 'sa' ? 'sa' : 'mc';
-        openRunner();
+        if (saved && saved.qs && saved.qs.filter(function (q) { return !q.rv; }).length === words.length) { T = saved; T.a = asg; T.key = key; T.type = asg.type === 'sa' ? 'sa' : 'mc'; openRunner(); return; }
+        var pool = poolFor(asg, words);
+        var rvP = (asg.kind === 'retest' || asg.kind === 'review') ? Promise.resolve([]) : DB.resultsOf(ME().uid).then(function (rs) {
+          var have = {}; words.forEach(function (w) { have[w.en] = 1; });
+          return WT.reviewDue(rs, U.todayStr()).filter(function (x) { return !have[x.en]; }).slice(0, WT.RE.reviewMax);
+        }).catch(function () { return []; });
+        return rvP.then(function (rv) {
+          var main = U.shuffle(words).map(function (w) { return { en: w.en, ko: w.ko, opts: asg.type === 'sa' ? null : makeOptions(w, pool), ans: null, unknown: false }; });
+          var extra = rv.map(function (w) { return { en: w.en, ko: w.ko, opts: asg.type === 'sa' ? null : makeOptions(w, pool.concat(words)), ans: null, unknown: false, rv: true }; });
+          extra.forEach(function (q, i) { var pos = Math.min(main.length, Math.round((i + 1) * main.length / (extra.length + 1)) + i); main.splice(pos, 0, q); });
+          T = { id: asg.id, qs: main, cur: 0, start: Date.now() };
+          T.a = asg; T.key = key; T.type = asg.type === 'sa' ? 'sa' : 'mc';
+          openRunner();
+        });
       });
     }).catch(function (e) { U.toast('시험을 열지 못했어요: ' + (e.message || e)); });
   };
@@ -1335,13 +1440,13 @@
       + '<div class="row" style="gap:10px">' + segs + '<span style="font-size:13.5px;font-weight:800;flex:none"><span style="color:#7B1D1D">' + (T.cur + 1) + '</span><span style="color:#A89898;font-weight:600"> / ' + n + '</span></span></div></div>';
     var body;
     if (T.type === 'mc') {
-      body = '<div style="background:#fff;border-radius:22px;padding:' + (mob ? '28px 18px 22px' : '34px 20px 28px') + ';display:flex;flex-direction:column;align-items:center;gap:8px;box-shadow:inset 0 0 0 1px #EDE2DF,0 18px 36px -22px rgba(110,45,45,.4)"><span class="eb">Q ' + (T.cur + 1) + '</span><span class="serif" style="font-size:' + (q.en.length > 14 ? (mob ? 28 : 36) : (mob ? 36 : 46)) + 'px;text-align:center;word-break:break-word">' + esc(q.en) + '</span><span style="font-size:12px;color:#8A7B7B">알맞은 뜻을 고르세요</span></div>'
+      body = '<div style="background:#fff;border-radius:22px;padding:' + (mob ? '28px 18px 22px' : '34px 20px 28px') + ';display:flex;flex-direction:column;align-items:center;gap:8px;box-shadow:inset 0 0 0 1px #EDE2DF,0 18px 36px -22px rgba(110,45,45,.4)"><span class="eb">Q ' + (T.cur + 1) + (q.rv ? ' · 복습' : '') + '</span><span class="serif" style="font-size:' + (q.en.length > 14 ? (mob ? 28 : 36) : (mob ? 36 : 46)) + 'px;text-align:center;word-break:break-word">' + esc(q.en) + '</span><span style="font-size:12px;color:#8A7B7B">알맞은 뜻을 고르세요</span></div>'
         + '<div style="display:grid;grid-template-columns:' + (mob ? '1fr' : '1fr 1fr') + ';gap:' + (mob ? 9 : 10) + 'px">' + q.opts.map(function (o, i) {
           var on = q.ans === o;
           return '<button type="button" data-opt="' + i + '" class="' + (on ? 'p' : 's') + '" style="height:56px;justify-content:flex-start;gap:14px;padding:0 16px;font-size:15px;font-weight:' + (on ? 800 : 500) + ';text-align:left;white-space:normal"><span style="width:28px;height:28px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;font:700 14px \'Noto Serif KR\',serif;' + (on ? 'background:radial-gradient(circle at 35% 30%,#FFF1EA,#F3D2C8);color:#4E1010' : 'box-shadow:inset 0 0 0 1px #D9C9C5;color:#8A6A66') + '">' + (i + 1) + '</span><span style="flex:1">' + esc(o) + '</span>' + (on ? sv('check', '#FFE1D6', 18, 2.6) : '') + '</button>';
         }).join('') + '</div>';
     } else {
-      body = '<div style="padding:' + (mob ? '18px 4px 0' : '26px 6px 0') + ';display:flex;flex-direction:column;gap:6px"><span class="serif" style="font-size:' + (q.en.length > 14 ? (mob ? 30 : 40) : (mob ? 38 : 52)) + 'px;word-break:break-word">' + esc(q.en) + '</span></div>'
+      body = '<div style="padding:' + (mob ? '18px 4px 0' : '26px 6px 0') + ';display:flex;flex-direction:column;gap:6px">' + (q.rv ? '<span class="tag t-run" style="align-self:flex-start">복습 · 3일 전에 틀린 단어</span>' : '') + '<span class="serif" style="font-size:' + (q.en.length > 14 ? (mob ? 30 : 40) : (mob ? 38 : 52)) + 'px;word-break:break-word">' + esc(q.en) + '</span></div>'
         + '<div style="display:flex;flex-direction:column;gap:8px;padding:6px 4px 0"><label for="wt-sa" style="font-size:11px;font-weight:800;color:#B0895A;letter-spacing:.1em">뜻 쓰기</label><div class="row" style="border-bottom:2px solid #7B1D1D;padding-bottom:8px"><input id="wt-sa" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" value="' + esc(q.unknown ? '' : (q.ans || '')) + '" placeholder="' + (q.unknown ? '모름으로 표시했어요' : '') + '" style="flex:1;border:0;background:transparent;font:700 ' + (mob ? 24 : 30) + 'px \'Noto Sans KR\',sans-serif;color:#1A1010;outline:none;padding:0;min-width:0"><button type="button" class="ib" data-clear aria-label="지우기" style="width:28px;height:28px;border-radius:14px">' + sv('x', '#7A6060', 10, 3) + '</button></div><span style="font-size:11.5px;color:#8A7B7B">띄어쓰기는 채점에 상관없어요 · 뜻 하나만 써도 정답 · 엔터 누르면 다음</span></div>';
     }
     var last = T.cur === n - 1;
@@ -1398,20 +1503,21 @@
   window.addEventListener('popstate', function () { if (full && T) { saveSess(); closeRunner(); refreshHome(); } });
 
   function submit() {
-    var a = T.a, n = T.qs.length, cut = WT.cutCount(n, a);
-    var answers = T.qs.map(function (q) { var ok = !q.unknown && (T.type === 'mc' ? q.ans === q.ko : WT.gradeSA(q.ans, q.ko)); return { en: q.en, ko: q.ko, given: q.unknown ? '' : (q.ans || ''), ok: ok, unknown: !!q.unknown }; });
-    var score = answers.filter(function (x) { return x.ok; }).length, passed = score >= cut, sec = Math.round((Date.now() - T.start) / 1000);
+    var a = T.a, mainQs = T.qs.filter(function (q) { return !q.rv; }), n = mainQs.length, cut = WT.cutCount(n, a);
+    function grade(q) { var ok = !q.unknown && (T.type === 'mc' ? q.ans === q.ko : WT.gradeSA(q.ans, q.ko)); return { en: q.en, ko: q.ko, given: q.unknown ? '' : (q.ans || ''), ok: ok, unknown: !!q.unknown }; }
+    var answers = mainQs.map(grade), review = T.qs.filter(function (q) { return q.rv; }).map(grade);
+    var po = WT.passOf(answers, cut, a.must), score = po.score, passed = po.passed, sec = Math.round((Date.now() - T.start) / 1000);
     var me = ME(), prof = me.profile || {}, today = U.todayStr();
     full.innerHTML = '<div style="flex:1;display:flex;align-items:center;justify-content:center;color:#8A7B7B;font-size:14px">채점하는 중...</div>';
-    var res = { assignId: a.id, testId: a.testId || null, title: a.title, kind: a.kind || 'normal', type: T.type, folderId: a.folderId || null, studentUid: me.uid, studentName: prof.name || a.studentName || '', score: score, total: n, cut: cut, passed: passed, timeSec: sec, answers: answers, date: today, teacherUid: a.teacherUid || null, attempt: (a.attempts || 0) + 1, seen: passed, handled: passed };
+    var res = { assignId: a.id, testId: a.testId || null, title: a.title, kind: a.kind || 'normal', type: T.type, folderId: a.folderId || null, studentUid: me.uid, studentName: prof.name || a.studentName || '', score: score, total: n, cut: cut, passed: passed, timeSec: sec, answers: answers, date: today, must: a.must || null, missed: po.missed.length ? po.missed : null, review: review.length ? review : null, teacherUid: a.teacherUid || null, attempt: (a.attempts || 0) + 1, seen: passed, handled: passed };
     DB.add('wordResults', res).then(function (ref) {
       var up = { status: passed ? 'passed' : 'failed', attempts: (a.attempts || 0) + 1, lastResultId: ref.id, doneAt: Date.now(), bestScore: Math.max(a.bestScore || 0, score) };
       var jobs = [DB.upd('wordAssign', a.id, up)];
       var wrong = answers.filter(function (x) { return !x.ok; }).map(function (x) { return { en: x.en, ko: x.ko }; });
       var retest = null;
       if (!passed && (a.kind !== 'retest' || a.autoNext !== false)) {
-        var d = a.kind === 'retest' ? U.addDays(today, 1) : today;
-        retest = { studentUid: me.uid, studentName: res.studentName, testId: a.testId || null, title: String(a.title).replace(/\s*재시험$/, '') + ' 재시험', folderId: a.folderId || null, words: wrong, total: wrong.length, cutPct: WT.retestCut(a).cutPct, cutWrong: WT.retestCut(a).cutWrong, reCut: a.reCut || null, type: a.type || 'mc', date: d, openAt: a.kind === 'retest' ? U.kstMs(d, 0) : Date.now(), dueAt: U.kstMs(d, 23, 59), status: 'assigned', kind: 'retest', parentResultId: ref.id, parentAssignId: a.id, teacherUid: a.teacherUid || null, teacherName: a.teacherName || '', autoNext: true, auto: true, attempts: 0 };
+        var b = WT.buildRetest(answers), op = WT.retestOpen(Date.now(), a.kind === 'retest');
+        retest = { studentUid: me.uid, studentName: res.studentName, testId: a.testId || null, title: String(a.title).replace(/\s*재시험$/, '') + ' 재시험', folderId: a.folderId || null, words: b.words, total: b.words.length, must: b.must, mixed: b.words.length - b.must.length, cutN: b.cutN, cutPct: Math.round(b.cutN / b.words.length * 100), cutWrong: null, type: a.type || 'mc', date: op.date, openAt: op.openAt, dueAt: U.kstMs(op.date, 23, 59), status: 'assigned', kind: 'retest', parentResultId: ref.id, parentAssignId: a.id, rootAssignId: a.rootAssignId || (a.kind === 'retest' ? a.parentAssignId : a.id) || null, round: (a.round || 0) + 1, teacherUid: a.teacherUid || null, teacherName: a.teacherName || '', autoNext: true, auto: true, attempts: 0 };
         jobs.push(DB.add('wordAssign', retest));
       }
       if (!passed && a.teacherUid) F().push([a.teacherUid], '🔔 단어 Test 미통과', res.studentName + ' · ' + a.title + ' ' + score + '/' + n + ' (커트 ' + cut + ')', { type: 'wordtest' });
@@ -1439,10 +1545,10 @@
     var mob = U.isMobile(), ok = res.passed, name = /^[가-힣]{3}$/.test(res.studentName || '') ? res.studentName.slice(1) : '';
     var wrong = res.answers.filter(function (x) { return !x.ok; });
     var gauge = '<div class="card" style="padding:' + (mob ? '18px 14px 16px' : '26px 20px 22px') + ';display:flex;flex-direction:column;align-items:center;gap:8px;flex:none">' + arc(res.score, res.total, res.cut, ok, mob ? 260 : 320)
-      + '<div class="col" style="align-items:center;gap:4px;text-align:center"><span class="serif" style="font-size:' + (mob ? 22 : 26) + 'px">' + (ok ? '통과했어요' + (name ? ', ' + esc(name) : '') : (res.cut - res.score) + '개만 더 맞히면 통과') + '</span><span style="font-size:12px;color:#7A6060">' + (ok ? (res.score === res.total ? '만점이에요! · ' : '커트보다 ' + (res.score - res.cut) + '개 더 맞혔어요 · ') + U.fmtSec(res.timeSec) : '틀린 단어만 다시 보면 금방이에요') + '</span></div></div>';
-    var reCard = retest ? '<div class="card" style="padding:12px 14px;display:flex;align-items:center;gap:12px;flex:none;box-shadow:inset 0 0 0 1.5px #EFD3CF,0 12px 24px -14px rgba(156,47,47,.45)"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(160deg,#B84545,#7B1D1D);display:flex;align-items:center;justify-content:center;flex:none">' + sv('retry', '#fff', 18) + '</span><div class="col" style="flex:1;gap:1px"><b style="font-size:14px">재시험 · 틀린 ' + retest.words.length + '단어</b><span style="font-size:11px;color:#7A6060">' + Math.ceil(retest.words.length * retest.cutPct / 100) + '개 이상 통과 · ' + (retest.date === U.todayStr() ? '오늘' : '내일') + ' 자정까지</span></div></div>' : '';
+      + '<div class="col" style="align-items:center;gap:4px;text-align:center"><span class="serif" style="font-size:' + (mob ? 22 : 26) + 'px">' + (ok ? '통과했어요' + (name ? ', ' + esc(name) : '') : (res.score >= res.cut && res.missed ? '틀렸던 단어를 또 틀렸어요' : (res.cut - res.score) + '개만 더 맞히면 통과')) + '</span><span style="font-size:12px;color:#7A6060">' + (ok ? (res.score === res.total ? '만점이에요! · ' : '커트보다 ' + (res.score - res.cut) + '개 더 맞혔어요 · ') + U.fmtSec(res.timeSec) : '틀린 단어를 다시 외워 두세요') + (res.review ? ' · 복습 ' + res.review.filter(function (x) { return x.ok; }).length + '/' + res.review.length : '') + '</span></div></div>';
+    var reCard = retest ? '<div class="card" style="padding:12px 14px;display:flex;align-items:center;gap:12px;flex:none;box-shadow:inset 0 0 0 1.5px #EFD3CF,0 12px 24px -14px rgba(156,47,47,.45)"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(160deg,#B84545,#7B1D1D);display:flex;align-items:center;justify-content:center;flex:none">' + sv('retry', '#fff', 18) + '</span><div class="col" style="flex:1;gap:1px"><b style="font-size:14px">재시험 · ' + retest.words.length + '문항' + (retest.openAt > Date.now() ? ' · ' + (retest.date === U.todayStr() ? '오늘 ' : '내일 ') + WT.hm(retest.openAt) + '에 열려요' : '') + '</b><span style="font-size:11px;color:#7A6060;line-height:1.5">틀린 ' + (retest.must || []).length + '단어에 맞힌 단어를 섞어 내요 · 틀렸던 단어는 모두 맞히고 ' + retest.cutN + '개 이상이면 통과 · ' + (retest.date === U.todayStr() ? '오늘' : '내일') + ' 자정까지</span></div></div>' : '';
     var words = '<div style="display:grid;grid-template-columns:' + (mob ? '1fr' : '1fr 1fr') + ';gap:8px">' + wrong.map(function (x) { return '<div class="card" style="padding:11px 14px;border-radius:14px;display:flex;flex-direction:column;gap:4px"><div class="row" style="justify-content:space-between;align-items:baseline"><span class="serif" style="font-size:17px">' + esc(x.en) + '</span><span style="font-size:10px;color:#A89898">' + (x.unknown ? '모름' : '내 답 <span style="text-decoration:line-through">' + esc(x.given || '—') + '</span>') + '</span></div><b style="font-size:12px;color:#7B1D1D">' + esc(x.ko) + '</b></div>'; }).join('') + '</div>';
-    var btns = '<div class="row" style="gap:8px;flex:none"><button type="button" class="s" data-all style="height:52px;padding:0 18px;font-size:14px">전체 답안</button><button type="button" class="p" data-home style="flex:1;height:52px;font-size:15px">' + (retest && retest.date === U.todayStr() ? '재시험 시작' : '홈으로') + '</button></div>';
+    var btns = '<div class="row" style="gap:8px;flex:none"><button type="button" class="s" data-all style="height:52px;padding:0 18px;font-size:14px">전체 답안</button><button type="button" class="p" data-home style="flex:1;height:52px;font-size:15px">' + (retest && retest.openAt <= Date.now() ? '재시험 시작' : '홈으로') + '</button></div>';
     var head = '<div class="row" style="justify-content:space-between;flex:none"><div class="col" style="gap:2px"><span class="eb">' + esc(res.title) + ' · ' + (res.type === 'sa' ? '주관식' : '객관식') + '</span><span style="font-size:12px;color:#8A7B7B">방금 제출</span></div><button type="button" class="ib" data-close aria-label="닫기" style="width:38px;height:38px">' + sv('x', '#5A4848', 14) + '</button></div>';
     var wl = '<b style="font-size:13px;flex:none">' + (wrong.length ? (ok ? '다시 볼 단어 ' : '틀린 단어 ') + wrong.length + '개' : '틀린 단어가 없어요 👏') + '</b>';
     full.style.background = '#F8F5F4';
@@ -1451,7 +1557,7 @@
     var close = function () { closeRunner(); refreshHome(); };
     full.querySelector('[data-close]').onclick = close;
     full.querySelector('[data-home]').onclick = function () {
-      if (retest && retest.date === U.todayStr()) { loadMine(true).then(function () { var r = MY.assigns.filter(function (x) { return x.parentResultId && x.status === 'assigned' && x.kind === 'retest'; }).sort(function (a, b) { return U.tsMs(b.createdAt) - U.tsMs(a.createdAt); })[0]; if (r) WT.startTest(r.id); else close(); }); }
+      if (retest && retest.openAt <= Date.now()) { loadMine(true).then(function () { var r = MY.assigns.filter(function (x) { return x.parentResultId && x.status === 'assigned' && x.kind === 'retest'; }).sort(function (a, b) { return U.tsMs(b.createdAt) - U.tsMs(a.createdAt); })[0]; if (r) WT.startTest(r.id); else close(); }); }
       else close();
     };
     full.querySelector('[data-all]').onclick = function () {
