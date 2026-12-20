@@ -43,7 +43,8 @@
     cal: '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
     out: '<path d="M14 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h9"/>',
     user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.3-3.3 4-5 7-5s5.7 1.7 7 5"/>',
-    chev: '<path d="m9 6 6 6-6 6"/>'
+    chev: '<path d="m9 6 6 6-6 6"/>',
+    walk: '<circle cx="13" cy="4.5" r="1.6"/><path d="m9.5 21 2.2-6.2 2.8 2.4V21M11.7 14.8l.8-5.3-3.2 1.6-1 3M12.5 9.5l2.3 2.6 3 .7"/>'
   };
   function ico(n, sz) { return '<svg width="' + (sz || 20) + '" height="' + (sz || 20) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[n] + '</svg>'; }
 
@@ -117,6 +118,19 @@
       '.pa-tt .tm{width:96px;flex:none;color:var(--tx3);font-variant-numeric:tabular-nums}.pa-tt.now{color:var(--burg);font-weight:700}.pa-tt.now .tm{color:var(--burg)}',
       '.pa-sheet{position:fixed;inset:0;z-index:40;background:rgba(26,16,16,.38);display:flex;align-items:flex-end;justify-content:center}',
       '.pa-sheet>div{background:var(--surface);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:80vh;overflow:auto}',
+      '.pa-ask{box-shadow:0 0 0 1.5px #D9B25E,0 10px 24px -14px rgba(150,100,20,.5)}',
+      '.pa-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}',
+      '.pa-b{height:44px;border-radius:12px;border:none;background:var(--surface3);color:var(--tx1);font:inherit;font-size:14px;font-weight:700;cursor:pointer}',
+      '.pa-b.pri{background:var(--burg);color:#fff}.pa-b:disabled{opacity:.5}',
+      '.pa-b:focus-visible,.pa-in:focus-visible{outline:2px solid var(--gold);outline-offset:2px}',
+      '.pa-err{font-size:12.5px;color:var(--red);min-height:14px;margin-top:6px}',
+      '.pa-in{width:100%;box-sizing:border-box;height:44px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font:inherit;font-size:15px;color:var(--tx1)}',
+      'textarea.pa-in{height:auto;min-height:80px;padding:10px 12px;line-height:1.5;resize:vertical}',
+      '.pa-lab{display:block;font-size:12px;font-weight:600;color:var(--tx3);margin:12px 0 4px}',
+      '.pa-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}',
+      '.pa-segk{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--surface3);border-radius:12px}',
+      '.pa-segk button{height:38px;border:none;border-radius:9px;background:transparent;font:inherit;font-size:13.5px;font-weight:600;color:var(--tx3);cursor:pointer}.pa-segk button.on{background:var(--surface);color:var(--burg);box-shadow:0 1px 3px rgba(110,45,45,.15)}',
+      '.pa-days{display:flex;gap:6px;flex-wrap:wrap}.pa-days button{width:38px;height:38px;border-radius:10px;border:1px solid var(--border);background:var(--surface);font:inherit;font-weight:700;color:var(--tx2);cursor:pointer}.pa-days button.on{background:var(--burg);border-color:var(--burg);color:#fff}',
       '@media (min-width:900px){.pa-wrap{max-width:620px}.pa-nav div{max-width:620px}}'
     ].join('\n');
     document.head.appendChild(st);
@@ -173,6 +187,105 @@
     return null;
   }
 
+  /* ---------- 외출 ---------- */
+  var KST_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  function toM(t) { var p = String(t || '').split(':'); return (+p[0]) * 60 + (+p[1] || 0); }
+  function fromM(m) { m = Math.max(0, Math.min(1439, Math.round(m))); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+  function occToday(o, ds) {
+    if (o.status !== 'approved') return null;
+    if (o.kind === 'once') { if (o.date !== ds) return null; var a = o.slots[0]; return a ? { o: o, outS: a.outS || a.s, outE: a.outE || a.e } : null; }
+    if (o.startDate && ds < o.startDate) return null; if (o.endDate && ds > o.endDate) return null;
+    var w = dowOf(ds), sl = (o.slots || []).filter(function (x) { return x.dow === w; })[0];
+    return sl ? { o: o, outS: sl.outS || sl.s, outE: sl.outE || sl.e } : null;
+  }
+  function daysOf(o) { if (o.kind === 'once') return mdK(o.date) + '(' + DOW[dowOf(o.date)] + ')'; var d = (o.slots || []).map(function (x) { return x.dow; }); return KST_ORDER.filter(function (x) { return d.indexOf(x) >= 0; }).map(function (x) { return DOW[x]; }).join('·'); }
+  function timesOf(o, out) { var s = o.slots || []; if (!s.length) return ''; var a = s[0]; var same = s.every(function (x) { return x.s === a.s && x.e === a.e; }); var f = function (x) { return out ? (x.outS || x.s) + '–' + (x.outE || x.e) : x.s + '–' + x.e; }; return same ? f(a) : s.map(function (x) { return DOW[x.dow] + ' ' + f(x); }).join(', '); }
+  var OST = { parent: ['확인이 필요해요', 'gd'], pending: ['선생님 확인 중', 'mu'], approved: ['승인', 'ok'], rejected: ['반려', 'no'], cancelled: ['취소', 'mu'], ended: ['종료', 'mu'] };
+  function otag(st) { var t = OST[st] || [st, 'mu']; return '<span class="pa-tag ' + t[1] + '">' + t[0] + '</span>'; }
+  function outingApi(op, extra) {
+    return window.MP_FB.idToken().then(function (tok) {
+      return fetch('/api/login-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'parentOuting', idToken: tok, op: op }, extra)) });
+    }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('오류 ' + r.status)); return j; }); });
+  }
+  function confirmCards() {
+    var ch = P.data.child;
+    return (P.data.outings || []).filter(function (o) { return o.status === 'parent'; }).map(function (o) {
+      return '<section class="pa-card pa-ask" data-oid="' + esc(o.id) + '"><div class="pa-h" style="margin-bottom:8px"><span class="pa-tag gd">확인이 필요해요</span><span class="r">' + ago(o.createdAt) + '</span></div>'
+        + '<b style="font-size:16px;line-height:1.45;display:block">' + esc(ch.name) + ' 학생이 ' + esc(daysOf(o)) + ' 외출을 신청했어요</b>'
+        + '<div class="pa-note" style="margin-top:6px;color:var(--tx2)">' + esc(o.academy) + (o.subject ? ' · ' + esc(o.subject) : '') + ' · ' + esc(timesOf(o)) + '</div>'
+        + '<div class="pa-note" style="margin-top:4px">사유: ' + esc(o.reason) + '</div>'
+        + '<div class="pa-note" style="margin-top:4px">확인하시면 선생님이 승인 여부를 정해요</div>'
+        + '<div class="pa-askx" hidden><textarea class="pa-in" maxlength="200" placeholder="자녀에게 전할 말 (선택)" style="margin-top:10px"></textarea></div>'
+        + '<div class="pa-btns"><button type="button" class="pa-b pri" data-act="ok">확인했어요</button><button type="button" class="pa-b" data-act="no">동의하지 않아요</button></div><div class="pa-err" role="alert"></div></section>';
+    }).join('');
+  }
+  function todayOutCard() {
+    var d = P.data, ds = d.today, k = kst(d.now), now = k.getHours() * 60 + k.getMinutes();
+    var list = (d.outings || []).map(function (o) { return occToday(o, ds); }).filter(Boolean).sort(function (a, b) { return toM(a.outS) - toM(b.outS); });
+    if (!list.length) return '';
+    return '<section class="pa-card"><div class="pa-h">' + ico('walk', 17) + '<b>오늘 외출</b></div>' + list.map(function (x) {
+      var a = toM(x.outS), b = toM(x.outE), st = now >= b ? '<span class="pa-tag mu">지남</span>' : now >= a ? '<span class="pa-tag no" style="background:var(--burg);color:#fff">외출 중</span>' : '<span class="pa-tag gd">예정</span>';
+      var bar = now >= a && now < b ? '<div style="height:8px;border-radius:4px;background:var(--surface3);overflow:hidden;margin-top:8px"><div style="width:' + Math.round((now - a) / (b - a) * 100) + '%;height:8px;background:var(--burg);border-radius:4px"></div></div>' : '';
+      return '<div class="pa-row" style="flex-wrap:wrap"><span class="t"><b style="font-size:15px;font-variant-numeric:tabular-nums">' + x.outS + ' → ' + x.outE + '</b><small>' + esc(x.o.academy) + (x.o.subject ? ' ' + esc(x.o.subject) : '') + '</small></span>' + st + (bar ? '<div style="flex-basis:100%">' + bar + '</div>' : '') + '</div>';
+    }).join('') + '</section>';
+  }
+  function outingSection() {
+    var os = (P.data.outings || []).filter(function (o) { return o.status !== 'cancelled'; });
+    return '<section class="pa-card"><div class="pa-h">' + ico('walk', 17) + '<b>학원 · 외출</b><span class="r"><button type="button" class="pa-b pri" data-act="onew" style="height:32px;font-size:12.5px;padding:0 12px">+ 외출 신청</button></span></div>'
+      + (os.length ? os.map(function (o) {
+        return '<div class="pa-row" style="align-items:flex-start"><span class="t"><b style="font-size:14px">' + esc(o.academy) + '</b> ' + (o.kind === 'once' ? '<span class="pa-tag gd">하루 외출</span>' : '')
+          + '<small>' + esc(daysOf(o)) + ' · ' + (o.status === 'approved' ? '외출 ' + esc(timesOf(o, true)) : '수업 ' + esc(timesOf(o))) + (o.kind === 'regular' && o.startDate ? ' · ' + mdK(o.startDate) + ' ~ ' + (o.endDate ? mdK(o.endDate) : '') : '') + '</small>'
+          + (o.status === 'rejected' && o.reject ? '<small style="color:var(--red)">반려: ' + esc(o.reject.reason) + '</small>' : '') + '</span>' + otag(o.status) + '</div>';
+      }).join('') : '<div class="pa-empty">아직 학원·외출 일정이 없어요</div>') + '</section>';
+  }
+  function outingForm() {
+    var ch = P.data.child, st = { kind: 'once', days: {} };
+    var sh = document.createElement('div'); sh.className = 'pa-sheet';
+    var t = P.data.today;
+    sh.innerHTML = '<div role="dialog" aria-label="외출 신청"><div class="pa-h"><b>' + esc(ch.name) + ' 학생 외출 신청</b><span class="r"><button type="button" class="pa-ibtn" data-x aria-label="닫기">✕</button></span></div>'
+      + '<div class="pa-segk"><button type="button" data-k="once" class="on">하루 외출</button><button type="button" data-k="regular">정기 학원</button></div>'
+      + '<label class="pa-lab">장소·학원</label><input class="pa-in" data-f="ac" maxlength="40" placeholder="예: 병원 진료, 탑클래스학원">'
+      + '<label class="pa-lab">내용 (선택)</label><input class="pa-in" data-f="sb" maxlength="40" placeholder="예: 치과, 수학">'
+      + '<div data-once><div class="pa-2"><div><label class="pa-lab">날짜</label><input type="date" class="pa-in" data-f="dt" value="' + t + '" min="' + t + '"></div></div>'
+      + '<div class="pa-2"><div><label class="pa-lab">나가는 시각</label><input type="time" class="pa-in" data-f="os"></div><div><label class="pa-lab">돌아오는 시각</label><input type="time" class="pa-in" data-f="oe"></div></div></div>'
+      + '<div data-reg hidden><label class="pa-lab">요일</label><div class="pa-days">' + KST_ORDER.map(function (d) { return '<button type="button" data-d="' + d + '">' + DOW[d] + '</button>'; }).join('') + '</div>'
+      + '<div class="pa-2"><div><label class="pa-lab">수업 시작</label><input type="time" class="pa-in" data-f="cs"></div><div><label class="pa-lab">수업 끝</label><input type="time" class="pa-in" data-f="ce"></div></div>'
+      + '<div class="pa-2"><div><label class="pa-lab">시작일</label><input type="date" class="pa-in" data-f="sd" value="' + t + '"></div><div><label class="pa-lab">종료일 (선택)</label><input type="date" class="pa-in" data-f="ed"></div></div>'
+      + '<label class="pa-lab">이동 시간 (편도, 분)</label><input type="number" class="pa-in" data-f="tr" value="20" min="0" max="120" step="5" style="max-width:140px"></div>'
+      + '<label class="pa-lab">사유</label><textarea class="pa-in" data-f="rs" maxlength="400" placeholder="예: 치과 정기 검진이 있어요."></textarea>'
+      + '<div class="pa-err" role="alert"></div><button type="button" class="pa-b pri" data-go style="width:100%;height:48px;margin-top:6px">신청하기</button>'
+      + '<div class="pa-note" style="text-align:center;margin-top:8px">학부모님이 낸 신청은 바로 선생님께 전달돼요</div></div>';
+    function v(f) { return sh.querySelector('[data-f="' + f + '"]').value.trim(); }
+    sh.addEventListener('click', function (e) {
+      if (e.target === sh || e.target.closest('[data-x]')) { sh.remove(); return; }
+      var k = e.target.closest('[data-k]');
+      if (k) { st.kind = k.getAttribute('data-k'); sh.querySelectorAll('[data-k]').forEach(function (b) { b.classList.toggle('on', b === k); }); sh.querySelector('[data-once]').hidden = st.kind !== 'once'; sh.querySelector('[data-reg]').hidden = st.kind !== 'regular'; return; }
+      var d = e.target.closest('[data-d]');
+      if (d) { var x = d.getAttribute('data-d'); if (st.days[x]) delete st.days[x]; else st.days[x] = 1; d.classList.toggle('on', !!st.days[x]); return; }
+      if (e.target.closest('[data-go]')) {
+        var err = sh.querySelector('.pa-err'); err.textContent = '';
+        var ac = v('ac'), rs = v('rs'), data;
+        if (!ac) { err.textContent = '장소나 학원 이름을 적어 주세요.'; return; }
+        if (st.kind === 'once') {
+          var dt = v('dt'), os = v('os'), oe = v('oe');
+          if (!dt || !os || !oe || toM(oe) <= toM(os)) { err.textContent = '날짜와 시간을 확인해 주세요.'; return; }
+          data = { kind: 'once', date: dt, slots: [{ dow: dowOf(dt), s: os, e: oe, outS: os, outE: oe }] };
+        } else {
+          var ds = Object.keys(st.days).map(Number), cs = v('cs'), ce = v('ce'), tr = Math.max(0, Math.min(120, parseInt(v('tr'), 10) || 0));
+          if (!ds.length) { err.textContent = '요일을 골라 주세요.'; return; }
+          if (!cs || !ce || toM(ce) <= toM(cs)) { err.textContent = '수업 시간을 확인해 주세요.'; return; }
+          if (!v('sd')) { err.textContent = '시작일을 골라 주세요.'; return; }
+          data = { kind: 'regular', startDate: v('sd'), endDate: v('ed') || null, travelMin: tr, slots: ds.map(function (w) { return { dow: w, s: cs, e: ce, outS: fromM(toM(cs) - tr), outE: fromM(toM(ce) + tr) }; }) };
+        }
+        if (!rs) { err.textContent = '사유를 적어 주세요.'; return; }
+        data.academy = ac; data.subject = v('sb'); data.reason = rs; data.childUid = ch.uid;
+        var b = e.target.closest('[data-go]'); b.disabled = true; b.textContent = '보내는 중…';
+        outingApi('submit', { data: data }).then(function () { sh.remove(); load(true); }).catch(function (er) { b.disabled = false; b.textContent = '신청하기'; err.textContent = er.message; });
+      }
+    });
+    document.body.appendChild(sh);
+  }
+
   /* ---------- 화면 ---------- */
   function shell(body) {
     var d = P.data || {}, ch = d.child, many = (d.children || []).length > 1;
@@ -194,7 +307,10 @@
     var k = kst(d.now);
     var blk = currentBlock();
     var head;
-    if (td.live) head = '지금 ' + esc(subjName(td.live.subject)) + ' 공부 중이에요';
+    var nowM = k.getHours() * 60 + k.getMinutes();
+    var outNow = (d.outings || []).map(function (o) { return occToday(o, today); }).filter(function (x) { return x && toM(x.outS) <= nowM && nowM < toM(x.outE); })[0];
+    if (outNow) head = '지금 ' + esc(outNow.o.academy) + '에 가 있어요';
+    else if (td.live) head = '지금 ' + esc(subjName(td.live.subject)) + ' 공부 중이에요';
     else if (blk && blk.type === 'class') head = '지금은 ' + esc(blk.label) + ' 시간이에요';
     else if (blk && blk.type === 'meal') head = '지금은 ' + esc(blk.label) + '이에요';
     else if (pm[today]) head = '오늘 플래너를 ' + clock(pm[today]) + '에 제출했어요';
@@ -206,11 +322,12 @@
     var mp = monthPoints(), net = mp.plus - mp.minus, ww = weekWords();
     var com = (d.comments || [])[0];
     var gr = (d.grades || [])[0];
-    var out = '';
+    var out = confirmCards();
     out += '<div class="pa-hello"><span>' + (k.getMonth() + 1) + '월 ' + k.getDate() + '일 ' + DOW[k.getDay()] + '요일 · ' + clock(d.now) + ' 기준</span><b>' + esc(ch.name) + ' 학생,<br>' + head + '</b></div>';
     out += '<section class="pa-card"><div class="pa-ring"><div class="pa-ringbox">' + ring + '<div><b>' + hm(td.sec) + '</b><span>오늘 순공</span></div></div>'
       + '<div class="pa-facts"><span>' + diffTxt + '</span><span>오늘 플래너 ' + (pm[today] ? '<b>' + clock(pm[today]) + ' 제출</b>' : '<b class="pa-down">아직 제출 전</b>') + '</span>'
       + '<span>할 일 ' + (td.n ? '<b>' + td.n + '개 중 ' + td.done + '개</b> 완료' : '<b>아직 없음</b>') + '</span></div></div></section>';
+    out += todayOutCard();
     out += '<div class="pa-two"><button type="button" class="pa-card pa-mini" data-tab="grade" data-sub="points"><span>상벌점 · 이번 달</span><b style="color:' + (net >= 0 ? 'var(--green)' : 'var(--red)') + '">' + (net > 0 ? '+' : net < 0 ? '−' : '') + Math.abs(net) + '</b><small>상점 ' + mp.plus + ' · 벌점 ' + mp.minus + '</small></button>'
       + '<button type="button" class="pa-card pa-mini" data-tab="grade" data-sub="words"><span>단어 Test · 이번 주</span><b>' + (ww.n ? ww.pass + '/' + ww.n : '—') + '</b><small>' + (ww.n ? '통과 / 응시' : '이번 주 응시 없음') + '</small></button></div>';
     if (com) out += '<section class="pa-card"><div class="pa-com"><div class="pa-av">' + esc((com.teacherName || '선').slice(0, 1)) + '</div><div style="flex:1;min-width:0"><div class="pa-h" style="margin:0"><b style="font-size:13.5px">' + esc(com.teacherName) + ' 선생님 코멘트</b><span class="r">' + ago(com.createdAt) + '</span></div><p>' + esc(com.content) + '</p></div></div></section>';
@@ -302,7 +419,7 @@
   function vMore() {
     var d = P.data, bl = d.timetable || (window.MPC && window.MPC.TT_DEFAULT) || [], cur = currentBlock();
     var prof = (window.MP_FB.me().profile) || {};
-    var out = '<section class="pa-card"><div class="pa-h">' + ico('cal', 17) + '<b>관리반 하루 시간표</b></div>'
+    var out = outingSection() + '<section class="pa-card"><div class="pa-h">' + ico('cal', 17) + '<b>관리반 하루 시간표</b></div>'
       + (bl.length ? bl.map(function (b) { var on = cur && cur.s === b.s; return '<div class="pa-tt' + (on ? ' now' : '') + '"><span class="tm">' + esc(b.s) + ' – ' + esc(b.e) + '</span><span>' + esc(b.label) + (on ? ' · 지금' : '') + '</span></div>'; }).join('') : '<div class="pa-empty">시간표가 없어요</div>')
       + '</section>';
     out += '<section class="pa-card" style="padding-top:6px;padding-bottom:6px">'
@@ -349,6 +466,16 @@
     if (t.hasAttribute('data-day')) { P.day = t.getAttribute('data-day'); render(); return; }
     if (t.hasAttribute('data-gsub')) { P.gsub = t.getAttribute('data-gsub'); render(); return; }
     var a = t.getAttribute('data-act');
+    var card = t.closest('.pa-ask');
+    if (card && (a === 'ok' || a === 'no')) {
+      var id = card.getAttribute('data-oid'), er = card.querySelector('.pa-err'), x = card.querySelector('.pa-askx');
+      if (a === 'no' && x.hidden) { x.hidden = false; t.textContent = '동의 안 함 보내기'; card.querySelector('textarea').focus(); return; }
+      card.querySelectorAll('.pa-b').forEach(function (b) { b.disabled = true; });
+      outingApi(a === 'ok' ? 'confirm' : 'decline', { id: id, reason: a === 'no' ? card.querySelector('textarea').value : '' })
+        .then(function () { load(true); }).catch(function (e2) { er.textContent = e2.message; card.querySelectorAll('.pa-b').forEach(function (b) { b.disabled = false; }); });
+      return;
+    }
+    if (a === 'onew') { outingForm(); return; }
     if (a === 'refresh') { P.err = null; load(true); }
     else if (a === 'kids') kidsSheet();
     else if (a === 'logout') { if (window.doLogout) window.doLogout(); P.data = null; P.child = null; }

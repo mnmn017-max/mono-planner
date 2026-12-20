@@ -1,0 +1,793 @@
+/* ============================================================
+ * MONO PLANNER — 학원·외출 관리 (2단계)
+ *  - 데이터: outingRequests (신청서 1장 = 정기 학원 또는 하루 외출)
+ *    status: parent(학부모 확인 대기) → pending(선생님 검토) → approved / rejected
+ *            그 밖에 cancelled(학생 취소), ended(정기 학원 종료)
+ *    slots: [{dow, s, e, outS, outE}]  (하루 외출은 date + slots[0])
+ *  - 선생님: 사이드바 '외출 관리'(teacherTab 17) — 오늘 / 학생별 학원 시간표 / 신청 기록
+ *  - 학생: 시간표 창의 [학원·외출] → 오늘 · 내 학원·신청, [+ 신청]
+ *  - 학부모 쪽은 parent.js (서버 /api/login-lookup 경유)
+ * ============================================================ */
+(function () {
+  'use strict';
+  var F = function () { return window.MP_FB; };
+  var DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  var ORDER = [1, 2, 3, 4, 5, 6, 0];
+  var ST = {
+    parent: ['학부모 확인 대기', 'gd'], pending: ['선생님 확인 중', 'mu'], approved: ['승인', 'ok'],
+    rejected: ['반려', 'no'], cancelled: ['취소', 'mu'], ended: ['종료', 'mu']
+  };
+  var KIND = { regular: '정기 학원', once: '하루 외출' };
+  var O = { reqs: [], unsub: null, tab: 'today', week: 0, q: '', grade: 'all', sel: null, students: [], mine: [], myUnsub: null, stab: 'today', tick: null };
+  window.MP_OUT = O;
+
+  /* ---------- 공통 ---------- */
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function kst() { var n = new Date(); return new Date(n.getTime() + (9 * 60 + n.getTimezoneOffset()) * 60000); }
+  function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function today() { return ymd(kst()); }
+  function addD(ds, n) { var p = ds.split('-'); var d = new Date(+p[0], +p[1] - 1, +p[2] + n); return ymd(d); }
+  function dowOf(ds) { var p = ds.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getDay(); }
+  function md(ds) { if (!ds) return ''; var p = ds.split('-'); return (+p[1]) + '/' + (+p[2]); }
+  function mdDow(ds) { return md(ds) + '(' + DOW[dowOf(ds)] + ')'; }
+  function toM(t) { if (!t) return null; var p = String(t).split(':'); return (+p[0]) * 60 + (+p[1] || 0); }
+  function fromM(m) { m = Math.max(0, Math.min(24 * 60 - 1, Math.round(m))); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+  function nowM() { var k = kst(); return k.getHours() * 60 + k.getMinutes(); }
+  function ms(v) { return v && v.toMillis ? v.toMillis() : (typeof v === 'number' ? v : 0); }
+  function ago(v) { var t = ms(v); if (!t) return ''; var d = Math.floor((Date.now() - t) / 60000); if (d < 1) return '방금'; if (d < 60) return d + '분 전'; if (d < 1440) return Math.floor(d / 60) + '시간 전'; return Math.floor(d / 1440) + '일 전'; }
+  function me() { return F().me(); }
+  function isStaff() { var r = (me().profile || {}).role; return r === 'teacher' || r === 'master'; }
+  function weekStart(ds) { return addD(ds, -((dowOf(ds) + 6) % 7)); }
+  function gradeShort(g) { g = String(g || ''); var m = g.match(/(중|고)등학교\s*(\d)/); if (m) return m[1] + m[2]; if (/N수/.test(g)) return 'N수'; return g.slice(0, 3); }
+  function daysTxt(r) { if (r.kind === 'once') return mdDow(r.date); var ds = (r.slots || []).map(function (s) { return s.dow; }); return ORDER.filter(function (d) { return ds.indexOf(d) >= 0; }).map(function (d) { return DOW[d]; }).join('·'); }
+  function sameTimes(r) { var s = r.slots || []; return s.every(function (x) { return x.s === s[0].s && x.e === s[0].e && x.outS === s[0].outS && x.outE === s[0].outE; }); }
+  function classTxt(r) { var s = r.slots || []; if (!s.length) return ''; if (sameTimes(r)) return s[0].s + '–' + s[0].e; return s.map(function (x) { return DOW[x.dow] + ' ' + x.s + '–' + x.e; }).join(', '); }
+  function outTxt(r) { var s = r.slots || []; if (!s.length || !s[0].outS) return ''; if (sameTimes(r)) return s[0].outS + '–' + s[0].outE; return s.map(function (x) { return DOW[x.dow] + ' ' + x.outS + '–' + x.outE; }).join(', '); }
+  function tag(st) { var t = ST[st] || [st, 'mu']; return '<span class="og-tag ' + t[1] + '">' + t[0] + '</span>'; }
+  function blocks() { var bl = (window.MPC && window.MPC.TT_DEFAULT) || []; try { var b2 = F().ttBlocks && F().ttBlocks(); if (b2 && b2.length) bl = b2; } catch (e) { } return bl; }
+  function missedClasses(outS, outE) {
+    var a = toM(outS), b = toM(outE); if (a == null || b == null) return [];
+    return blocks().filter(function (x) { return x.type === 'class' && toM(x.s) < b && toM(x.e) > a; }).map(function (x) {
+      var full = toM(x.s) >= a && toM(x.e) <= b; return x.label + (full ? '' : ' 일부');
+    });
+  }
+  /* 그 날짜에 실제로 나가는 일정 */
+  function occOn(r, ds) {
+    if (r.status !== 'approved') return null;
+    if (r.kind === 'once') { if (r.date !== ds) return null; var s0 = (r.slots || [])[0]; return s0 ? { r: r, s: s0.s, e: s0.e, outS: s0.outS || s0.s, outE: s0.outE || s0.e } : null; }
+    if (r.startDate && ds < r.startDate) return null;
+    if (r.endDate && ds > r.endDate) return null;
+    var dw = dowOf(ds), sl = (r.slots || []).filter(function (x) { return x.dow === dw; })[0];
+    return sl ? { r: r, s: sl.s, e: sl.e, outS: sl.outS || sl.s, outE: sl.outE || sl.e } : null;
+  }
+  function occsOn(list, ds) { var out = []; list.forEach(function (r) { var o = occOn(r, ds); if (o) out.push(o); }); return out.sort(function (a, b) { return toM(a.outS) - toM(b.outS); }); }
+  function blockKey(kind, academy) { return kind + '|' + String(academy || '').replace(/\s+/g, '').toLowerCase(); }
+  function hist(what) { var p = me().profile || {}; return { at: Date.now(), what: what, by: p.name || '', role: p.role || '' }; }
+  function push(uids, title, body) { try { if (uids && uids.length) F().push(uids, title, body, { type: 'outing' }); } catch (e) { } }
+  function studentDoc(uid) { var f = F(); return f.getDoc(f.doc(f.db, 'users', uid)).then(function (d) { return d.exists() ? d.data() : {}; }).catch(function () { return {}; }); }
+  function staffUids() {
+    var f = F(), br = me().branch;
+    return f.getDocs(f.query(f.collection(f.db, 'users'), f.where('role', 'in', ['teacher', 'master']))).then(function (s) {
+      return s.docs.filter(function (d) { var b = d.data().branch; return (!b || b === br) && d.data().suspended !== true; }).map(function (d) { return d.id; });
+    }).catch(function () { return []; });
+  }
+  function toast(msg) {
+    var t = document.createElement('div'); t.className = 'og-toast'; t.textContent = msg; document.body.appendChild(t);
+    setTimeout(function () { t.classList.add('on'); }, 10); setTimeout(function () { t.classList.remove('on'); setTimeout(function () { t.remove(); }, 300); }, 2600);
+  }
+
+  /* ---------- 아이콘 ---------- */
+  var IC = {
+    door: '<path d="M13 4h5a1 1 0 0 1 1 1v15M13 4 6 6v14l7 1zM10 12.5v.01"/>',
+    walk: '<circle cx="13" cy="4.5" r="1.6"/><path d="m9.5 21 2.2-6.2 2.8 2.4V21M11.7 14.8l.8-5.3-3.2 1.6-1 3M12.5 9.5l2.3 2.6 3 .7"/>',
+    cal: '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    back: '<path d="m15 18-6-6 6-6"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    clip: '<path d="m20 11.5-7.8 7.8a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 6.9"/>',
+    chevL: '<path d="m15 18-6-6 6-6"/>', chevR: '<path d="m9 6 6 6-6 6"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>'
+  };
+  function ico(n, s, w) { return '<svg width="' + (s || 18) + '" height="' + (s || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 1.9) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[n] + '</svg>'; }
+  window.MP_OUT_ICON = ico;
+
+  /* ---------- 스타일 ---------- */
+  function css() {
+    if (document.getElementById('og-css')) return;
+    var s = document.createElement('style'); s.id = 'og-css';
+    s.textContent = [
+      '.og{display:flex;flex-direction:column;gap:14px;color:var(--tx1)}',
+      '.og-head{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}',
+      '.og-head h2{margin:0;font-family:"Noto Serif KR",serif;font-size:26px;color:var(--burg);font-weight:700}',
+      '.og-head .sub{font-size:12.5px;color:var(--tx3);margin-top:4px}',
+      '.og-eyebrow{font-size:11px;font-weight:700;color:var(--gold);letter-spacing:.14em;margin-bottom:4px}',
+      '.og-head .act{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}',
+      '.og-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--burg);font:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}',
+      '.og-btn.pri{background:var(--burg);border-color:var(--burg);color:#fff}',
+      '.og-btn.soft{background:var(--burg-l);border-color:transparent}',
+      '.og-btn.ghost{background:transparent}',
+      '.og-btn:disabled{opacity:.45;cursor:not-allowed}',
+      '.og-btn:focus-visible,.og-seg button:focus-visible,.og-chip:focus-visible{outline:2px solid var(--gold);outline-offset:2px}',
+      '.og-seg{display:flex;gap:4px;padding:4px;background:var(--surface3);border-radius:12px;overflow-x:auto}',
+      '.og-seg button{flex:none;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px;border:none;border-radius:9px;background:transparent;font:inherit;font-size:13px;font-weight:600;color:var(--tx3);cursor:pointer;white-space:nowrap}',
+      '.og-seg button.on{background:var(--surface);color:var(--burg);box-shadow:0 1px 3px rgba(110,45,45,.15)}',
+      '.og-badge{display:inline-flex;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:10.5px;font-weight:800;align-items:center;justify-content:center}',
+      '.og-card{background:var(--surface);border-radius:16px;box-shadow:0 0 0 1px rgba(123,29,29,.08),0 8px 20px -14px rgba(110,45,45,.35);padding:16px 18px;min-width:0}',
+      '.og-card h3{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}',
+      '.og-card h3 .r{margin-left:auto;font-size:12px;font-weight:500;color:var(--tx3);display:flex;gap:10px;align-items:center}',
+      '.og-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}',
+      '.og-kpi{padding:14px 16px}.og-kpi span{font-size:12px;color:var(--tx3);font-weight:600}.og-kpi b{display:block;font-family:"Noto Serif KR",serif;font-size:28px;margin:4px 0 2px;color:var(--tx1)}.og-kpi b small{font-size:15px;margin-left:2px}.og-kpi em{font-style:normal;font-size:11.5px;color:var(--tx3);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.og-kpi.burg b{color:var(--burg)}.og-kpi.gold b{color:#9A6A10}',
+      '.og-main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}',
+      '.og-tl{overflow-x:auto}',
+      '.og-tl-in{min-width:640px;position:relative}',
+      '.og-tl-axis{display:grid;margin-left:110px;font-size:11px;color:var(--tx3);font-variant-numeric:tabular-nums;height:20px}',
+      '.og-tl-row{display:flex;align-items:center;min-height:48px;border-top:1px solid var(--border)}',
+      '.og-tl-who{width:110px;flex:none;display:flex;align-items:center;gap:8px;min-width:0}',
+      '.og-tl-who b{font-size:13.5px;display:block}.og-tl-who small{font-size:11px;color:var(--tx3)}',
+      '.og-av{width:28px;height:28px;border-radius:50%;flex:none;background:var(--burg);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}',
+      '.og-av.lg{width:42px;height:42px;font-size:16px}.og-av.mu{background:#8C7472}',
+      '.og-tl-track{position:relative;flex:1;height:48px;background-image:linear-gradient(to right,var(--border) 1px,transparent 1px)}',
+      '.og-bar{position:absolute;top:10px;height:28px;border-radius:7px;display:flex;align-items:center;padding:0 9px;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1.5px solid #B9A6A1;background:var(--surface);color:var(--tx2);cursor:pointer;font:inherit;font-size:12px;font-weight:700}',
+      '.og-bar.now{background:var(--burg);border-color:var(--burg);color:#fff}',
+      '.og-bar.soon{background:#FBEFD9;border-color:#C9862A;color:#7A4E0B}',
+      '.og-bar.past{background:var(--surface3);border-color:transparent;color:var(--tx4)}',
+      '.og-now{position:absolute;top:20px;bottom:0;width:2px;background:var(--burg);pointer-events:none}',
+      '.og-now i{position:absolute;bottom:-22px;left:50%;transform:translateX(-50%);background:var(--burg);color:#fff;font-style:normal;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:5px;white-space:nowrap}',
+      '.og-legend{display:flex;gap:12px;font-size:11.5px;color:var(--tx3)}.og-legend span{display:flex;align-items:center;gap:4px}.og-legend i{width:10px;height:10px;border-radius:3px;display:inline-block;border:1.5px solid #B9A6A1}',
+      '.og-empty{padding:28px 10px;text-align:center;color:var(--tx3);font-size:13px;line-height:1.7}',
+      '.og-req{display:flex;gap:10px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border)}.og-req:first-child{border-top:none;padding-top:2px}',
+      '.og-req .t{flex:1;min-width:0}.og-req .t b{font-size:14px}.og-req .t div{font-size:12.5px;color:var(--tx2);margin-top:2px}.og-req .t small{display:block;font-size:11.5px;color:var(--tx3);margin-top:2px}',
+      '.og-tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:700;white-space:nowrap;vertical-align:middle}',
+      '.og-tag.ok{background:rgba(27,107,58,.1);color:var(--green)}.og-tag.no{background:rgba(185,28,28,.09);color:var(--red)}.og-tag.mu{background:var(--surface3);color:var(--tx3)}.og-tag.gd{background:#FBEFD9;color:#7A4E0B}.og-tag.kd{background:var(--burg-l);color:var(--burg)}.og-tag.once{background:#FBEFD9;color:#7A4E0B}',
+      '.og-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}',
+      /* 주간 보드 */
+      '.og-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
+      '.og-search{display:flex;align-items:center;gap:6px;height:38px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--tx3);flex:1;min-width:180px;max-width:260px}',
+      '.og-search input{border:none;outline:none;background:none;font:inherit;font-size:13px;color:var(--tx1);flex:1;min-width:0}',
+      '.og-chip{height:34px;padding:0 13px;border-radius:17px;border:1px solid var(--border);background:var(--surface);font:inherit;font-size:12.5px;font-weight:600;color:var(--tx2);cursor:pointer}',
+      '.og-chip.on{background:var(--burg);border-color:var(--burg);color:#fff}',
+      '.og-wk{overflow-x:auto}',
+      '.og-wk-in{min-width:700px;display:grid;grid-template-columns:44px repeat(7,minmax(0,1fr))}',
+      '.og-wk-h{height:30px;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:700;color:var(--tx2)}.og-wk-h.today{color:var(--burg)}',
+      '.og-wk-hours{position:relative}.og-wk-hours span{position:absolute;right:6px;font-size:10.5px;color:var(--tx3);transform:translateY(-50%);font-variant-numeric:tabular-nums}',
+      '.og-wk-col{position:relative;border-left:1px solid var(--border);background-image:linear-gradient(to bottom,var(--border) 1px,transparent 1px)}',
+      '.og-wk-col.today{background-color:rgba(123,29,29,.03)}',
+      '.og-ev{position:absolute;left:3px;right:3px;border-radius:7px;padding:4px 6px;font-size:11px;line-height:1.3;overflow:hidden;cursor:pointer;border:1px solid #D8C9C5;border-left:3px solid var(--c,#7B1D1D);background:var(--surface);text-align:left;font-family:inherit;color:var(--tx1)}',
+      '.og-ev b{display:block;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.og-ev small{color:var(--tx3);font-size:10.5px}',
+      '.og-ev.sel{background:var(--burg);border-color:var(--burg);color:#fff}.og-ev.sel small{color:rgba(255,255,255,.8)}',
+      '.og-side{display:flex;flex-direction:column;gap:14px}',
+      '.og-sp-item{padding:12px 0;border-top:1px solid var(--border)}.og-sp-item:first-of-type{border-top:none}',
+      '.og-sp-item .h{display:flex;align-items:center;gap:6px}.og-sp-item .h b{font-size:14px}.og-sp-item .h .d{margin-left:auto;font-size:12px;font-weight:700;color:var(--tx2)}',
+      '.og-sp-item p{margin:4px 0 0;font-size:12.5px;color:var(--tx2);line-height:1.55}',
+      '.og-sp-item .btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.og-sp-item .btns .og-btn{height:30px;font-size:12px;padding:0 10px}',
+      /* 모달 */
+      '.og-ov{position:fixed;inset:0;z-index:600;background:rgba(26,16,16,.42);display:flex;align-items:center;justify-content:center;padding:16px}',
+      '.og-modal{background:var(--surface);border-radius:18px;width:100%;max-width:680px;max-height:calc(100dvh - 32px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px -20px rgba(40,10,10,.5)}',
+      '.og-mh{display:flex;align-items:center;gap:12px;padding:18px 20px;border-bottom:1px solid var(--border)}',
+      '.og-mh b{font-size:18px}.og-mh small{display:block;font-size:12px;color:var(--tx3);margin-top:2px}',
+      '.og-x{margin-left:auto;width:34px;height:34px;border-radius:10px;border:none;background:var(--surface3);color:var(--tx2);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}',
+      '.og-mb{padding:18px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px}',
+      '.og-mf{display:flex;align-items:center;gap:10px;padding:14px 20px;border-top:1px solid var(--border);background:var(--bg);flex-wrap:wrap}',
+      '.og-mf .note{flex:1;min-width:180px;font-size:12px;color:var(--tx3);line-height:1.5}',
+      '.og-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}',
+      '.og-f span{display:block;font-size:11.5px;color:var(--tx3);font-weight:600;margin-bottom:3px}.og-f b{font-size:14px}',
+      '.og-box{background:var(--bg);border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.6;color:var(--tx1);white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}',
+      '.og-box span{display:block;font-size:11.5px;color:var(--tx3);font-weight:600;margin-bottom:3px;white-space:normal}',
+      '.og-sec{font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px}.og-sec small{margin-left:auto;font-size:11.5px;font-weight:500;color:var(--tx3)}',
+      '.og-slot{display:grid;grid-template-columns:76px 1fr 1fr;gap:10px;align-items:end;padding:10px 0;border-top:1px solid var(--border)}.og-slot:first-child{border-top:none}',
+      '.og-slot .d b{font-size:14px;display:block}.og-slot .d small{font-size:11.5px;color:var(--tx3)}',
+      '.og-slot .miss{grid-column:2/4;font-size:11.5px;color:#7A4E0B;margin-top:-4px}',
+      '.og-in{width:100%;box-sizing:border-box;height:42px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font:inherit;font-size:15px;font-weight:600;color:var(--tx1);font-variant-numeric:tabular-nums}',
+      '.og-in:focus{outline:2px solid var(--burg-l2);border-color:var(--burg)}',
+      'textarea.og-in{height:auto;min-height:84px;padding:10px 12px;font-size:14px;font-weight:400;line-height:1.55;resize:vertical}',
+      '.og-lab{display:block;font-size:12px;color:var(--tx3);font-weight:600;margin-bottom:4px}',
+      '.og-row{display:flex;gap:10px;flex-wrap:wrap}.og-row>*{flex:1;min-width:120px}',
+      '.og-radio{display:flex;flex-direction:column;gap:8px}',
+      '.og-radio label{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--border);border-radius:12px;cursor:pointer;font-size:13.5px}',
+      '.og-radio label.on{border-color:var(--burg);background:var(--burg-l)}',
+      '.og-radio label small{display:block;font-size:12px;color:var(--tx3);margin-top:2px}',
+      '.og-radio input{accent-color:var(--burg);margin-top:3px}',
+      '.og-days{display:flex;gap:6px;flex-wrap:wrap}',
+      '.og-day{width:38px;height:38px;border-radius:10px;border:1px solid var(--border);background:var(--surface);font:inherit;font-size:13.5px;font-weight:700;color:var(--tx2);cursor:pointer}',
+      '.og-day.on{background:var(--burg);border-color:var(--burg);color:#fff}',
+      '.og-day.sm{width:26px;height:26px;border-radius:7px;font-size:11.5px;cursor:default}',
+      '.og-day.sm.off{background:var(--surface3);border-color:transparent;color:var(--tx4)}',
+      '.og-err{font-size:12.5px;color:var(--red);min-height:16px}',
+      '.og-hist{font-size:12px;color:var(--tx3);line-height:1.7}',
+      '.og-rej{display:flex;gap:10px;align-items:center;background:rgba(185,28,28,.05);border-radius:12px;padding:10px 12px;margin-top:10px;font-size:12.5px;line-height:1.55;color:var(--tx2)}',
+      '.og-rej .t{flex:1;min-width:0}.og-rej b{color:var(--tx1)}',
+      '.og-toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;z-index:900;background:#2A1A1A;color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;transition:.25s;pointer-events:none;max-width:90vw}',
+      '.og-toast.on{opacity:1;transform:translate(-50%,0)}',
+      /* 학생 창 */
+      '.og-st{position:fixed;inset:0;z-index:550;background:var(--bg);overflow-y:auto}',
+      '.og-st-in{max-width:560px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(110px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:14px}',
+      '.og-st-top{display:flex;align-items:center;gap:8px;height:48px}',
+      '.og-st-top h2{margin:0;font-size:19px;flex:1}',
+      '.og-ib{width:40px;height:40px;border-radius:12px;border:none;background:transparent;color:var(--tx1);display:flex;align-items:center;justify-content:center;cursor:pointer}',
+      '.og-hero{border-radius:20px;padding:18px;color:#fff;background:linear-gradient(150deg,#8E2424,#6A1616);box-shadow:0 14px 30px -16px rgba(106,22,22,.7);display:flex;gap:16px;align-items:center}',
+      '.og-hero.next{background:var(--surface);color:var(--tx1);box-shadow:0 0 0 1px rgba(123,29,29,.1),0 8px 20px -14px rgba(110,45,45,.35)}',
+      '.og-hero .ring{position:relative;width:88px;height:88px;flex:none}.og-hero .ring div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}.og-hero .ring small{font-size:10.5px;opacity:.8}.og-hero .ring b{font-size:19px;font-variant-numeric:tabular-nums}',
+      '.og-hero .k{font-size:11.5px;font-weight:700;color:#F3C987}.og-hero.next .k{color:#9A6A10}',
+      '.og-hero h4{margin:3px 0;font-size:18px}.og-hero p{margin:0;font-size:12.5px;opacity:.88;line-height:1.5}',
+      '.og-tlv{display:flex;flex-direction:column}',
+      '.og-tlv-i{display:flex;gap:12px;position:relative;padding-bottom:10px}',
+      '.og-tlv-i:before{content:"";position:absolute;left:7px;top:20px;bottom:-2px;width:2px;background:var(--surface3)}.og-tlv-i:last-child:before{display:none}',
+      '.og-dot{width:16px;height:16px;border-radius:50%;border:2px solid #C9B9B5;background:var(--surface);flex:none;margin-top:14px;box-sizing:border-box;position:relative;z-index:1}',
+      '.og-dot.done{background:var(--green);border-color:var(--green)}.og-dot.cur{background:var(--burg);border-color:var(--burg);box-shadow:0 0 0 4px var(--burg-l2)}.og-dot.out{border-color:var(--burg)}',
+      '.og-tlv-c{flex:1;min-width:0;background:var(--surface);border-radius:12px;padding:10px 12px;box-shadow:0 0 0 1px rgba(123,29,29,.07)}',
+      '.og-tlv-c.out{box-shadow:0 0 0 1.5px var(--burg)}.og-tlv-c.out b{color:var(--burg)}',
+      '.og-tlv-c .h{display:flex;align-items:baseline;gap:8px}.og-tlv-c b{font-size:14px;flex:1;min-width:0}.og-tlv-c span{font-size:12px;color:var(--tx3);font-variant-numeric:tabular-nums}.og-tlv-c small{display:block;font-size:11.5px;color:var(--tx3);margin-top:2px}',
+      '.og-sc{display:flex;flex-direction:column;gap:8px}',
+      '.og-sc .top{display:flex;align-items:flex-start;gap:8px}.og-sc .top b{font-size:16px;flex:1;min-width:0}.og-sc .sub{font-size:12.5px;color:var(--tx3)}',
+      '.og-sc .tm{display:flex;gap:22px}.og-sc .tm span{display:block;font-size:11px;color:var(--tx3)}.og-sc .tm b{font-size:14.5px;font-variant-numeric:tabular-nums}.og-sc .tm .o b{color:var(--burg)}',
+      '.og-fab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));width:min(528px,calc(100% - 32px));height:52px;border:none;border-radius:16px;background:var(--burg);color:#fff;font:inherit;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;box-shadow:0 12px 26px -12px rgba(106,22,22,.8);z-index:560}',
+      '@media (max-width:1100px){.og-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.og-main{grid-template-columns:1fr}}',
+      '@media (max-width:560px){.og-head h2{font-size:22px}.og-ov{padding:0;align-items:flex-end}.og-modal{border-radius:18px 18px 0 0;max-height:94dvh}.og-slot{grid-template-columns:60px 1fr 1fr}}'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
+
+  /* ---------- 모달 ---------- */
+  function modal(html, onMount) {
+    css(); closeModal();
+    var ov = document.createElement('div'); ov.className = 'og-ov'; ov.id = 'og-ov';
+    ov.innerHTML = '<div class="og-modal" role="dialog" aria-modal="true">' + html + '</div>';
+    ov.addEventListener('click', function (e) { if (e.target === ov || e.target.closest('[data-og-close]')) closeModal(); });
+    document.body.appendChild(ov);
+    if (onMount) onMount(ov);
+    return ov;
+  }
+  function closeModal() { var o = document.getElementById('og-ov'); if (o) o.remove(); }
+
+  /* =====================================================
+   *  신청서 (학생 · 선생님 대신 등록 공용)
+   * ===================================================== */
+  function openForm(opts) {
+    opts = opts || {};
+    var r = opts.req || null, asStaff = !!opts.staff;
+    var st = { kind: r ? r.kind : 'regular', days: {}, same: true, travel: r ? (r.travelMin != null ? r.travelMin : 20) : 20 };
+    if (r) (r.slots || []).forEach(function (x) { st.days[x.dow] = { s: x.s, e: x.e }; });
+    var s0 = r && r.slots && r.slots[0] || {};
+    if (r && r.kind === 'regular' && !sameTimes(r)) st.same = false;
+    var t = today();
+    var title = r ? '고쳐서 다시 신청' : (asStaff ? (opts.studentName + ' · 대신 등록') : '학원·외출 신청');
+    var html = '<div class="og-mh"><div><b>' + esc(title) + '</b><small>' + (asStaff ? '선생님이 등록하면 바로 승인돼요' : '선생님이 확인하고 외출 시간을 정해 줘요') + '</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
+      + '<div class="og-mb">'
+      + (r && r.reject ? '<div class="og-rej"><div class="t"><b>' + esc(r.reject.byName || '선생님') + ':</b> ' + esc(r.reject.reason) + '</div></div>' : '')
+      + '<div><span class="og-lab">종류</span><div class="og-seg" id="ogf-kind" style="width:max-content"><button type="button" data-k="regular">정기 학원</button><button type="button" data-k="once">하루 외출</button></div></div>'
+      + '<div class="og-row"><div><label class="og-lab" for="ogf-ac" id="ogf-acl">학원 이름</label><input class="og-in" id="ogf-ac" maxlength="40" value="' + esc(r ? r.academy : '') + '" placeholder="예: 탑클래스학원" style="font-weight:500;font-size:14px"></div>'
+      + '<div><label class="og-lab" for="ogf-sb" id="ogf-sbl">과목·내용</label><input class="og-in" id="ogf-sb" maxlength="40" value="' + esc(r ? r.subject : '') + '" placeholder="예: 수학 미적분 선행" style="font-weight:500;font-size:14px"></div></div>'
+      + '<div id="ogf-reg"><span class="og-lab">요일</span><div class="og-days" id="ogf-days">' + ORDER.map(function (d) { return '<button type="button" class="og-day" data-d="' + d + '">' + DOW[d] + '</button>'; }).join('') + '</div>'
+      + '<label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--tx2);margin-top:10px;cursor:pointer"><input type="checkbox" id="ogf-same" ' + (st.same ? 'checked' : '') + ' style="accent-color:var(--burg)">요일마다 수업 시간이 같아요</label>'
+      + '<div id="ogf-times" style="margin-top:8px"></div>'
+      + '<div class="og-row" style="margin-top:10px"><div><label class="og-lab" for="ogf-sd">시작일</label><input type="date" class="og-in" id="ogf-sd" value="' + esc(r && r.startDate || t) + '"></div><div><label class="og-lab" for="ogf-ed">종료일 (모르면 비워 두세요)</label><input type="date" class="og-in" id="ogf-ed" value="' + esc(r && r.endDate || '') + '"></div></div></div>'
+      + '<div id="ogf-once"><div class="og-row"><div><label class="og-lab" for="ogf-dt">날짜</label><input type="date" class="og-in" id="ogf-dt" value="' + esc(r && r.date || t) + '" min="' + t + '"></div>'
+      + '<div><label class="og-lab" for="ogf-os">나가는 시각</label><input type="time" class="og-in" id="ogf-os" value="' + esc(s0.s || '') + '"></div><div><label class="og-lab" for="ogf-oe">돌아오는 시각</label><input type="time" class="og-in" id="ogf-oe" value="' + esc(s0.e || '') + '"></div></div></div>'
+      + '<div style="max-width:200px" id="ogf-trw"><label class="og-lab" for="ogf-tr">이동 시간 (편도, 분)</label><input type="number" class="og-in" id="ogf-tr" min="0" max="120" step="5" value="' + st.travel + '"></div>'
+      + '<div><label class="og-lab" for="ogf-rs">사유</label><textarea class="og-in" id="ogf-rs" maxlength="400" placeholder="예: 겨울방학 동안 수학 선행 수업을 들어요. 학원까지 버스로 15분 걸려요.">' + esc(r ? r.reason : '') + '</textarea></div>'
+      + '<div class="og-err" id="ogf-err" role="alert"></div>'
+      + '</div><div class="og-mf"><div class="note" id="ogf-note"></div><button class="og-btn ghost" data-og-close>취소</button><button class="og-btn pri" id="ogf-go">' + (r ? '다시 신청하기' : (asStaff ? '등록하기' : '신청하기')) + '</button></div>';
+    modal(html, function (ov) {
+      var $ = function (id) { return ov.querySelector('#' + id); };
+      function timesRow(key, label, v) {
+        return '<div class="og-row" style="align-items:center;margin-top:6px"><span style="flex:0 0 56px;min-width:0;font-size:13px;font-weight:700;color:var(--tx2)">' + label + '</span>'
+          + '<input type="time" class="og-in" data-ts="' + key + '" value="' + esc(v.s || '') + '" aria-label="' + label + ' 수업 시작"><span style="flex:0 0 auto;min-width:0;color:var(--tx3)">–</span><input type="time" class="og-in" data-te="' + key + '" value="' + esc(v.e || '') + '" aria-label="' + label + ' 수업 끝"></div>';
+      }
+      function readTimes() {
+        ov.querySelectorAll('[data-ts]').forEach(function (i) { var k = i.getAttribute('data-ts'); if (k === 'all') { Object.keys(st.days).forEach(function (d) { st.days[d].s = i.value; }); st.all = st.all || {}; st.all.s = i.value; } else if (st.days[k]) st.days[k].s = i.value; });
+        ov.querySelectorAll('[data-te]').forEach(function (i) { var k = i.getAttribute('data-te'); if (k === 'all') { Object.keys(st.days).forEach(function (d) { st.days[d].e = i.value; }); st.all = st.all || {}; st.all.e = i.value; } else if (st.days[k]) st.days[k].e = i.value; });
+      }
+      function draw() {
+        ov.querySelectorAll('#ogf-kind button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-k') === st.kind); });
+        $('ogf-reg').style.display = st.kind === 'regular' ? '' : 'none';
+        $('ogf-once').style.display = st.kind === 'once' ? '' : 'none';
+        $('ogf-acl').textContent = st.kind === 'regular' ? '학원 이름' : '어디에 가나요';
+        $('ogf-ac').placeholder = st.kind === 'regular' ? '예: 탑클래스학원' : '예: 병원 진료, 가족 행사';
+        $('ogf-sbl').textContent = st.kind === 'regular' ? '과목·내용' : '자세한 내용 (선택)';
+        $('ogf-trw').style.display = st.kind === 'regular' ? '' : 'none';
+        ov.querySelectorAll('#ogf-days .og-day').forEach(function (b) { b.classList.toggle('on', !!st.days[b.getAttribute('data-d')]); b.setAttribute('aria-pressed', !!st.days[b.getAttribute('data-d')]); });
+        var keys = ORDER.filter(function (d) { return st.days[d]; });
+        var box = $('ogf-times');
+        if (!keys.length) box.innerHTML = '<div style="font-size:12.5px;color:var(--tx3)">학원 가는 요일을 눌러 주세요</div>';
+        else if (st.same) { var v = st.days[keys[0]]; box.innerHTML = timesRow('all', '수업', v); }
+        else box.innerHTML = keys.map(function (d) { return timesRow(String(d), DOW[d] + '요일', st.days[d]); }).join('');
+        var note = st.kind === 'once' && !asStaff ? ((me().profile || {}).parents || []).length ? '하루 외출은 학부모님이 확인한 뒤 선생님이 승인해요' : '' : (st.kind === 'regular' && !asStaff ? '선생님이 승인하면 학부모님께도 알려요' : '');
+        $('ogf-note').textContent = note;
+      }
+      ov.querySelector('#ogf-kind').addEventListener('click', function (e) { var b = e.target.closest('[data-k]'); if (!b) return; readTimes(); st.kind = b.getAttribute('data-k'); draw(); });
+      ov.querySelector('#ogf-days').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-d]'); if (!b) return; readTimes();
+        var d = b.getAttribute('data-d');
+        if (st.days[d]) delete st.days[d];
+        else { var ks = Object.keys(st.days); var base = ks.length ? st.days[ks[0]] : (st.all || { s: '', e: '' }); st.days[d] = { s: base.s, e: base.e }; }
+        draw();
+      });
+      $('ogf-same').addEventListener('change', function () { readTimes(); st.same = this.checked; if (st.same) { var ks = ORDER.filter(function (d) { return st.days[d]; }); if (ks.length) ks.forEach(function (d) { st.days[d] = { s: st.days[ks[0]].s, e: st.days[ks[0]].e }; }); } draw(); });
+      draw();
+      $('ogf-go').addEventListener('click', function () {
+        readTimes();
+        var err = $('ogf-err'); err.textContent = '';
+        var ac = $('ogf-ac').value.trim(), sb = $('ogf-sb').value.trim(), rs = $('ogf-rs').value.trim();
+        var travel = Math.max(0, Math.min(120, parseInt($('ogf-tr').value, 10) || 0));
+        if (!ac) { err.textContent = st.kind === 'regular' ? '학원 이름을 적어 주세요.' : '어디에 가는지 적어 주세요.'; return; }
+        var slots = [], data;
+        if (st.kind === 'regular') {
+          var ks = ORDER.filter(function (d) { return st.days[d]; });
+          if (!ks.length) { err.textContent = '요일을 하나 이상 골라 주세요.'; return; }
+          for (var i = 0; i < ks.length; i++) { var v = st.days[ks[i]]; if (!v.s || !v.e || toM(v.e) <= toM(v.s)) { err.textContent = (st.same ? '' : DOW[ks[i]] + '요일 ') + '수업 시간을 확인해 주세요.'; return; } slots.push({ dow: +ks[i], s: v.s, e: v.e, outS: fromM(toM(v.s) - travel), outE: fromM(toM(v.e) + travel) }); }
+          var sd = $('ogf-sd').value, ed = $('ogf-ed').value;
+          if (!sd) { err.textContent = '시작일을 골라 주세요.'; return; }
+          if (ed && ed < sd) { err.textContent = '종료일이 시작일보다 빨라요.'; return; }
+          data = { kind: 'regular', academy: ac, subject: sb, slots: slots, startDate: sd, endDate: ed || null, date: null, travelMin: travel };
+        } else {
+          var dt = $('ogf-dt').value, os = $('ogf-os').value, oe = $('ogf-oe').value;
+          if (!dt) { err.textContent = '날짜를 골라 주세요.'; return; }
+          if (!os || !oe || toM(oe) <= toM(os)) { err.textContent = '나가는 시각과 돌아오는 시각을 확인해 주세요.'; return; }
+          if (dt < today() && !asStaff) { err.textContent = '지난 날짜는 신청할 수 없어요.'; return; }
+          data = { kind: 'once', academy: ac, subject: sb, slots: [{ dow: dowOf(dt), s: os, e: oe, outS: os, outE: oe }], startDate: null, endDate: null, date: dt, travelMin: 0 };
+        }
+        if (!rs) { err.textContent = '사유를 적어 주세요.'; return; }
+        data.reason = rs;
+        var btn = this; btn.disabled = true;
+        (opts.onSubmit || submitStudent)(data, r, opts).then(function (msg) { closeModal(); if (msg) toast(msg); })
+          .catch(function (e) { btn.disabled = false; err.textContent = e.message || String(e); });
+      });
+    });
+  }
+
+  /* 학생이 내는 신청 / 다시 신청 */
+  function submitStudent(data, prev) {
+    var f = F(), m = me(), p = m.profile || {};
+    var parents = p.parents || [];
+    var needParent = data.kind === 'once' && parents.length > 0;
+    // 같은 사유 재신청 불가 확인
+    var bk = blockKey(data.kind, data.academy);
+    var blocked = (O.mine || []).filter(function (x) { return x.status === 'rejected' && x.reject && x.reject.mode === 'blocked' && !x.reject.unblocked && blockKey(x.kind, x.academy) === bk && (!prev || x.id !== prev.id); })[0];
+    if (blocked) return Promise.reject(new Error('이 신청은 같은 내용으로 다시 낼 수 없어요. 선생님과 상담한 뒤 신청해 주세요.'));
+    var doc = Object.assign({}, data, {
+      status: needParent ? 'parent' : 'pending', needParent: needParent, parentOk: null, updatedAt: f.serverTimestamp()
+    });
+    var job;
+    if (prev) {
+      var h = (prev.history || []).concat([hist('고쳐서 다시 신청')]);
+      job = f.updateDoc(f.doc(f.db, 'outingRequests', prev.id), Object.assign(doc, { history: h, prevReject: prev.reject || null, reject: null }));
+    } else {
+      job = f.addDoc(f.collection(f.db, 'outingRequests'), Object.assign(doc, {
+        branch: m.branch, studentUid: m.uid, studentName: p.name || '', studentGrade: p.grade || '',
+        by: { uid: m.uid, role: 'student', name: p.name || '' }, reject: null, history: [hist('신청')], createdAt: f.serverTimestamp()
+      }));
+    }
+    return job.then(function () {
+      var what = data.kind === 'once' ? mdDow(data.date) + ' ' + data.academy : data.academy + ' (' + daysTxt(data) + ')';
+      if (needParent) { push(parents, '자녀 외출 확인이 필요해요', (p.name || '자녀') + ' · ' + what + ' 외출을 신청했어요'); return '학부모님 확인을 기다리고 있어요'; }
+      if (data.kind === 'regular' && parents.length) push(parents, '자녀가 학원 일정을 신청했어요', (p.name || '자녀') + ' · ' + what);
+      staffUids().then(function (u) { push(u, '외출 신청이 들어왔어요', (p.name || '학생') + ' · ' + what); });
+      return '신청했어요. 선생님이 확인하면 알려 드려요';
+    });
+  }
+
+  /* 선생님 대신 등록 → 바로 승인 */
+  function submitStaff(data, prev, opts) {
+    var f = F(), m = me(), p = m.profile || {};
+    var doc = Object.assign({}, data, {
+      branch: m.branch, studentUid: opts.studentUid, studentName: opts.studentName, studentGrade: opts.studentGrade || '',
+      status: 'approved', needParent: false, parentOk: null, reject: null,
+      by: { uid: m.uid, role: p.role, name: p.name || '' }, decidedBy: m.uid, decidedByName: p.name || '', decidedAt: f.serverTimestamp(),
+      history: [hist('선생님이 대신 등록·승인')], createdAt: f.serverTimestamp(), updatedAt: f.serverTimestamp()
+    });
+    return f.addDoc(f.collection(f.db, 'outingRequests'), doc).then(function () {
+      studentDoc(opts.studentUid).then(function (u) { push([opts.studentUid].concat(u.parents || []), '학원·외출 일정이 등록됐어요', data.academy + ' · ' + (data.kind === 'once' ? mdDow(data.date) : daysTxt(data)) + ' ' + outTxt(data)); });
+      return '등록하고 승인했어요';
+    });
+  }
+
+  /* =====================================================
+   *  선생님: 검토 (승인 · 반려)
+   * ===================================================== */
+  function openReview(id) {
+    var r = O.reqs.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+    var slots = (r.slots || []).map(function (x) { return Object.assign({}, x, { outS: x.outS || x.s, outE: x.outE || x.e }); });
+    slots.sort(function (a, b) { return ORDER.indexOf(a.dow) - ORDER.indexOf(b.dow); });
+    var canDecide = r.status === 'pending' || r.status === 'parent';
+    var waitParent = r.status === 'parent';
+    var who = r.by && r.by.role === 'parent' ? '학부모(' + esc(r.by.name) + ')' : r.by && (r.by.role === 'teacher' || r.by.role === 'master') ? esc(r.by.name) + ' 선생님' : '학생';
+    var pState = r.kind === 'once' ? (r.parentOk ? '학부모 확인 완료(' + esc(r.parentOk.name || '') + ')' : r.needParent ? '학부모 확인 대기 중' : (r.by && r.by.role === 'parent' ? '학부모 신청이라 확인 필요 없음' : '연결된 학부모 계정 없음')) : '정기 학원 · 학부모에게는 알림만';
+    var html = '<div class="og-mh"><div class="og-av lg">' + esc((r.studentName || '?').slice(0, 1)) + '</div><div style="min-width:0"><b>' + esc(r.studentName) + '</b> <span style="font-size:12.5px;color:var(--tx3)">' + esc(gradeShort(r.studentGrade)) + '</span> <span class="og-tag ' + (r.kind === 'once' ? 'once' : 'kd') + '">' + KIND[r.kind] + '</span> ' + tag(r.status)
+      + '<small>' + who + ' 신청 · ' + ago(r.createdAt) + ' · ' + pState + '</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
+      + '<div class="og-mb">'
+      + '<div class="og-grid"><div class="og-f"><span>' + (r.kind === 'once' ? '장소' : '학원') + '</span><b>' + esc(r.academy) + '</b></div>'
+      + (r.subject ? '<div class="og-f"><span>' + (r.kind === 'once' ? '내용' : '과목') + '</span><b>' + esc(r.subject) + '</b></div>' : '')
+      + '<div class="og-f"><span>' + (r.kind === 'once' ? '날짜 · 시간' : '요일 · 수업') + '</span><b>' + esc(daysTxt(r)) + ' ' + esc(classTxt(r)) + '</b></div>'
+      + (r.kind === 'regular' ? '<div class="og-f"><span>기간</span><b>' + md(r.startDate) + ' ~ ' + (r.endDate ? md(r.endDate) : '종료일 없음') + '</b></div>' : '') + '</div>'
+      + '<div class="og-box"><span>사유</span>' + esc(r.reason) + '</div>'
+      + (r.prevReject ? '<div class="og-rej"><div class="t"><b>지난 반려 (' + esc(r.prevReject.byName || '') + '):</b> ' + esc(r.prevReject.reason) + '</div></div>' : '')
+      + (canDecide ? '<div><div class="og-sec">외출 시간 정하기<small>' + (r.kind === 'regular' ? '수업 시간 + 이동 ' + (r.travelMin || 0) + '분으로 미리 채웠어요' : '신청한 시간 그대로 채웠어요') + '</small></div>'
+        + '<div id="ogr-slots" style="margin-top:6px">' + slots.map(function (x, i) {
+          return '<div class="og-slot"><div class="d"><b>' + (r.kind === 'once' ? md(r.date) : DOW[x.dow] + '요일') + '</b><small>수업 ' + x.s + '–' + x.e + '</small></div>'
+            + '<div><label class="og-lab" for="ogr-s' + i + '">나가는 시각</label><input type="time" class="og-in" id="ogr-s' + i + '" data-i="' + i + '" data-k="outS" value="' + x.outS + '"></div>'
+            + '<div><label class="og-lab" for="ogr-e' + i + '">돌아오는 시각</label><input type="time" class="og-in" id="ogr-e' + i + '" data-i="' + i + '" data-k="outE" value="' + x.outE + '"></div>'
+            + '<div class="miss" data-miss="' + i + '"></div></div>';
+        }).join('') + '</div>'
+        + (r.kind === 'regular' && slots.length > 1 ? '<button type="button" class="og-btn soft" id="ogr-copy" style="height:32px;font-size:12px;margin-top:4px">첫 요일 시간을 모든 요일에 똑같이</button>' : '') + '</div>'
+        + '<div id="ogr-rej" hidden><div class="og-sec" style="margin-bottom:8px">반려하기</div>'
+        + '<label class="og-lab" for="ogr-rs">반려 사유 (학생·학부모에게 보여요)</label><textarea class="og-in" id="ogr-rs" maxlength="300" placeholder="예: 금요일 7·8교시는 모의고사 풀이라 빠질 수 없어요. 다른 요일로 신청해 주세요."></textarea>'
+        + '<div class="og-radio" style="margin-top:10px" id="ogr-mode"><label class="on"><input type="radio" name="ogr-mode" value="resubmit" checked><span>고쳐서 다시 신청할 수 있어요<small>학생·학부모가 내용을 고쳐 이 신청서를 다시 올려요</small></span></label>'
+        + '<label><input type="radio" name="ogr-mode" value="blocked"><span>같은 내용으로는 다시 신청할 수 없어요<small>상담 후 선생님이 풀어 줄 때까지 같은 학원·외출은 신청이 막혀요</small></span></label></div></div>'
+        : (r.status === 'approved' ? '<div class="og-grid"><div class="og-f"><span>확정된 외출 시간</span><b>' + esc(outTxt(r)) + '</b></div><div class="og-f"><span>승인</span><b>' + esc(r.decidedByName || '') + ' · ' + ago(r.decidedAt) + '</b></div></div>' : '')
+        + (r.reject ? '<div class="og-rej"><div class="t"><b>반려 (' + esc(r.reject.byName || '') + ', ' + (r.reject.mode === 'blocked' ? '재신청 불가' + (r.reject.unblocked ? ' → 풀어 줌' : '') : '재신청 가능') + '):</b> ' + esc(r.reject.reason) + '</div></div>' : ''))
+      + ((r.history || []).length ? '<div class="og-hist">' + r.history.slice(-6).map(function (h) { var d = new Date(h.at); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ' · ' + esc(h.what) + (h.by ? ' · ' + esc(h.by) : ''); }).join('<br>') + '</div>' : '')
+      + '<div class="og-err" id="ogr-err" role="alert"></div></div>'
+      + '<div class="og-mf"><div class="note" id="ogr-note">' + (canDecide ? (waitParent ? '학부모님이 아직 확인하지 않았어요. 확인 후에 승인할 수 있어요.' : '승인하면 학생' + (r.kind === 'regular' ? '·학부모' : '') + '에게 알림이 가요') : '') + '</div>'
+      + (canDecide ? '<button class="og-btn" id="ogr-rejb">반려…</button><button class="og-btn pri" id="ogr-ok"' + (waitParent ? ' disabled' : '') + '>이 시간으로 승인</button>'
+        : (r.status === 'approved' && r.kind === 'regular' ? '<button class="og-btn" id="ogr-end">이 학원 그만 다녀요(종료)</button>' : '')
+        + (r.status === 'approved' ? '<button class="og-btn" id="ogr-cancel">승인 취소</button>' : '')
+        + (r.status === 'rejected' && r.reject && r.reject.mode === 'blocked' && !r.reject.unblocked ? '<button class="og-btn pri" id="ogr-unblock">다시 신청할 수 있게 풀어 주기</button>' : '')
+        + '<button class="og-btn ghost" data-og-close>닫기</button>') + '</div>';
+    modal(html, function (ov) {
+      var $ = function (s) { return ov.querySelector(s); };
+      function miss() { slots.forEach(function (x, i) { var el = ov.querySelector('[data-miss="' + i + '"]'); if (!el) return; var m = missedClasses(x.outS, x.outE); el.textContent = m.length ? m.join(' · ') + '을 빠져요' : '빠지는 교시 없음'; }); }
+      ov.querySelectorAll('#ogr-slots input').forEach(function (inp) { inp.addEventListener('change', function () { slots[+inp.getAttribute('data-i')][inp.getAttribute('data-k')] = inp.value; miss(); }); });
+      miss();
+      if ($('#ogr-copy')) $('#ogr-copy').onclick = function () { slots.forEach(function (x, i) { x.outS = slots[0].outS; x.outE = slots[0].outE; var a = ov.querySelector('#ogr-s' + i), b = ov.querySelector('#ogr-e' + i); if (a) a.value = x.outS; if (b) b.value = x.outE; }); miss(); };
+      if ($('#ogr-mode')) $('#ogr-mode').addEventListener('change', function () { ov.querySelectorAll('#ogr-mode label').forEach(function (l) { l.classList.toggle('on', l.querySelector('input').checked); }); });
+      var f = F(), m = me(), p = m.profile || {}, ref = f.doc(f.db, 'outingRequests', r.id);
+      function done(msg, notify) { closeModal(); toast(msg); if (notify) studentDoc(r.studentUid).then(function (u) { push(notify.parents ? [r.studentUid].concat(u.parents || []) : [r.studentUid], notify.t, notify.b); }); }
+      function fail(e) { var el = $('#ogr-err'); if (el) el.textContent = '저장하지 못했어요: ' + (e.message || e); }
+      if ($('#ogr-ok')) $('#ogr-ok').onclick = function () {
+        for (var i = 0; i < slots.length; i++) if (!slots[i].outS || !slots[i].outE || toM(slots[i].outE) <= toM(slots[i].outS)) { $('#ogr-err').textContent = '외출 시간을 확인해 주세요.'; return; }
+        this.disabled = true;
+        f.updateDoc(ref, { status: 'approved', slots: slots, reject: null, decidedBy: m.uid, decidedByName: p.name || '', decidedAt: f.serverTimestamp(), updatedAt: f.serverTimestamp(), history: (r.history || []).concat([hist('승인 · ' + outTxt({ slots: slots, kind: r.kind }))]) })
+          .then(function () { done('승인했어요', { parents: true, t: '외출이 승인됐어요', b: r.academy + ' · ' + (r.kind === 'once' ? mdDow(r.date) + ' ' : daysTxt(r) + ' ') + outTxt({ slots: slots, kind: r.kind }) }); }, fail);
+      };
+      if ($('#ogr-rejb')) $('#ogr-rejb').onclick = function () {
+        var box = $('#ogr-rej');
+        if (box.hidden) { box.hidden = false; this.textContent = '반려 보내기'; this.classList.add('pri'); if ($('#ogr-ok')) $('#ogr-ok').style.display = 'none'; $('#ogr-note').textContent = '반려 사유와 다시 신청 가능 여부를 정해 주세요'; $('#ogr-rs').focus(); box.scrollIntoView({ block: 'nearest' }); return; }
+        var reason = $('#ogr-rs').value.trim(); if (!reason) { $('#ogr-err').textContent = '반려 사유를 적어 주세요.'; return; }
+        var mode = ov.querySelector('input[name="ogr-mode"]:checked').value;
+        this.disabled = true;
+        f.updateDoc(ref, { status: 'rejected', reject: { reason: reason, mode: mode, by: m.uid, byName: p.name || '', at: Date.now(), unblocked: false }, decidedBy: m.uid, decidedByName: p.name || '', decidedAt: f.serverTimestamp(), updatedAt: f.serverTimestamp(), history: (r.history || []).concat([hist('반려(' + (mode === 'blocked' ? '재신청 불가' : '재신청 가능') + ')')]) })
+          .then(function () { done('반려했어요', { parents: true, t: '외출 신청이 반려됐어요', b: r.academy + ' · ' + reason }); }, fail);
+      };
+      if ($('#ogr-end')) $('#ogr-end').onclick = function () {
+        var y = addD(today(), -1);
+        f.updateDoc(ref, { status: 'ended', endDate: r.startDate && y < r.startDate ? r.startDate : y, updatedAt: f.serverTimestamp(), history: (r.history || []).concat([hist('종료')]) })
+          .then(function () { done('오늘부터 이 학원 일정은 빠져요', { parents: true, t: '학원 일정이 종료됐어요', b: r.academy }); }, fail);
+      };
+      if ($('#ogr-cancel')) $('#ogr-cancel').onclick = function () {
+        f.updateDoc(ref, { status: 'pending', updatedAt: f.serverTimestamp(), history: (r.history || []).concat([hist('승인 취소 → 다시 검토')]) }).then(function () { done('승인을 취소했어요. 다시 검토할 수 있어요'); }, fail);
+      };
+      if ($('#ogr-unblock')) $('#ogr-unblock').onclick = function () {
+        f.updateDoc(ref, { 'reject.unblocked': true, 'reject.mode': 'resubmit', updatedAt: f.serverTimestamp(), history: (r.history || []).concat([hist('재신청 허용')]) })
+          .then(function () { done('이제 고쳐서 다시 신청할 수 있어요', { t: '외출 다시 신청이 가능해졌어요', b: r.academy + ' · 선생님이 다시 신청할 수 있게 풀어 줬어요' }); }, fail);
+      };
+    });
+  }
+
+  /* =====================================================
+   *  선생님 화면
+   * ===================================================== */
+  function pendingCount() { return O.reqs.filter(function (r) { return r.status === 'pending' || r.status === 'parent'; }).length; }
+  function badge() {
+    var n = O.reqs.filter(function (r) { return r.status === 'pending'; }).length;
+    ['tsb-17', 'tnav-17'].forEach(function (id) { var el = document.getElementById(id); if (!el) return; var b = el.querySelector('.tcm-badge'); if (!b) { b = document.createElement('span'); b.className = 'tcm-badge'; el.appendChild(b); } b.textContent = n || ''; b.style.display = n ? '' : 'none'; });
+  }
+  function listen() {
+    if (O.unsub) return;
+    var f = F();
+    O.unsub = f.onSnapshot(f.query(f.collection(f.db, 'outingRequests'), f.where('branch', '==', me().branch)), function (s) {
+      O.reqs = s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      badge();
+      var host = document.getElementById('og-teacher'); if (host) drawTeacher();
+    }, function (e) { console.warn('[외출] 불러오기 실패', e); });
+  }
+  function teacherMount(host) {
+    css(); host.innerHTML = '<div id="og-teacher" class="og"><div class="og-empty">불러오는 중…</div></div>';
+    listen();
+    F().loadStudents().then(function (st) { O.students = st || []; drawTeacher(); }).catch(function () { drawTeacher(); });
+    if (O.tick) clearInterval(O.tick);
+    O.tick = setInterval(function () { if (!document.getElementById('og-teacher')) { clearInterval(O.tick); O.tick = null; return; } if (O.tab === 'today' && !document.getElementById('og-ov')) drawTeacher(); }, 60000);
+  }
+  function stuOf(uid) { return O.students.filter(function (s) { return s.uid === uid; })[0] || null; }
+
+  function drawTeacher() {
+    var el = document.getElementById('og-teacher'); if (!el) return;
+    var k = kst(), td = today(), pc = pendingCount();
+    var head = '<div class="og-head"><div><div class="og-eyebrow">학원 · 외출</div><h2>외출 관리</h2><div class="sub">' + (k.getMonth() + 1) + '월 ' + k.getDate() + '일 ' + DOW[k.getDay()] + '요일 · 지금 ' + fromM(nowM()) + '</div></div>'
+      + '<div class="act"><button class="og-btn" data-og="new">' + ico('plus', 16) + '대신 등록</button></div></div>'
+      + '<div class="og-seg" role="tablist" style="align-self:flex-start;max-width:100%">'
+      + [['today', '오늘'], ['week', '학생별 학원 시간표'], ['log', '신청 기록']].map(function (t) { return '<button type="button" role="tab" aria-selected="' + (O.tab === t[0]) + '" class="' + (O.tab === t[0] ? 'on' : '') + '" data-tab="' + t[0] + '">' + t[1] + (t[0] === 'today' && pc ? ' <span class="og-badge">' + pc + '</span>' : '') + '</button>'; }).join('') + '</div>';
+    var body = O.tab === 'week' ? vWeek() : O.tab === 'log' ? vLog() : vToday();
+    el.innerHTML = head + body;
+  }
+
+  function vToday() {
+    var td = today(), now = nowM();
+    var occ = occsOn(O.reqs, td);
+    var out = occ.filter(function (o) { return toM(o.outS) <= now && now < toM(o.outE); });
+    var soon = occ.filter(function (o) { var a = toM(o.outS); return a > now && a - now <= 30; });
+    var left = occ.filter(function (o) { return toM(o.outS) > now; });
+    var pend = O.reqs.filter(function (r) { return r.status === 'pending' || r.status === 'parent'; }).sort(function (a, b) { return (a.status === 'parent') - (b.status === 'parent') || ms(a.createdAt) - ms(b.createdAt); });
+    function names(a) { return a.length ? a.slice(0, 3).map(function (o) { return o.r.studentName; }).join(' · ') + (a.length > 3 ? ' 외 ' + (a.length - 3) + '명' : '') : '없음'; }
+    var h = '<div class="og-kpis">'
+      + '<div class="og-card og-kpi burg"><span>지금 외출 중</span><b>' + out.length + '<small>명</small></b><em>' + esc(names(out)) + '</em></div>'
+      + '<div class="og-card og-kpi gold"><span>30분 안에 나감</span><b>' + soon.length + '<small>명</small></b><em>' + esc(soon.length ? soon.map(function (o) { return o.r.studentName + ' ' + o.outS; }).join(' · ') : '없음') + '</em></div>'
+      + '<div class="og-card og-kpi"><span>오늘 외출</span><b>' + occ.length + '<small>건</small></b><em>남은 외출 ' + left.length + '건</em></div>'
+      + '<div class="og-card og-kpi' + (pend.length ? ' burg' : '') + '"><span>승인 대기</span><b>' + pend.filter(function (r) { return r.status === 'pending'; }).length + '<small>건</small></b><em>학부모 확인 대기 ' + pend.filter(function (r) { return r.status === 'parent'; }).length + '건</em></div></div>';
+    // 타임라인
+    var lo = 13 * 60, hi = 23 * 60;
+    occ.forEach(function (o) { lo = Math.min(lo, Math.floor(toM(o.outS) / 60) * 60); hi = Math.max(hi, Math.ceil(toM(o.outE) / 60) * 60); });
+    lo = Math.max(7 * 60, lo); hi = Math.min(24 * 60, hi);
+    var span = hi - lo, hours = []; for (var t = lo; t < hi; t += 60) hours.push(t);
+    var rows = {}; occ.forEach(function (o) { (rows[o.r.studentUid] = rows[o.r.studentUid] || { name: o.r.studentName, grade: o.r.studentGrade, list: [] }).list.push(o); });
+    var keys = Object.keys(rows).sort(function (a, b) { return toM(rows[a].list[0].outS) - toM(rows[b].list[0].outS); });
+    var pct = function (m) { return ((m - lo) / span * 100).toFixed(2) + '%'; };
+    var tl = '<div class="og-card og-tl"><h3>오늘 외출<span class="r og-legend"><span><i style="background:var(--burg);border-color:var(--burg)"></i>외출 중</span><span><i style="background:#FBEFD9;border-color:#C9862A"></i>30분 안</span><span><i></i>예정</span><span><i style="background:var(--surface3);border-color:transparent"></i>지남</span></span></h3>';
+    if (!keys.length) tl += '<div class="og-empty">오늘은 승인된 외출이 없어요</div>';
+    else {
+      tl += '<div class="og-tl-in"><div class="og-tl-axis" style="grid-template-columns:repeat(' + hours.length + ',1fr)">' + hours.map(function (x) { return '<span>' + fromM(x) + '</span>'; }).join('') + '</div>'
+        + keys.map(function (u) {
+          var R = rows[u];
+          return '<div class="og-tl-row"><div class="og-tl-who"><span class="og-av' + (R.list.some(function (o) { return toM(o.outS) <= now && now < toM(o.outE); }) ? '' : ' mu') + '">' + esc(R.name.slice(0, 1)) + '</span><span style="min-width:0"><b>' + esc(R.name) + '</b><small>' + esc(gradeShort(R.grade)) + '</small></span></div>'
+            + '<div class="og-tl-track" style="background-size:' + (100 / hours.length) + '% 100%">' + R.list.map(function (o) {
+              var a = toM(o.outS), b = toM(o.outE), cls = now >= b ? 'past' : now >= a ? 'now' : a - now <= 30 ? 'soon' : '';
+              var lbl = cls === 'now' ? o.r.academy + ' · ' + o.outE + ' 복귀' : cls === 'soon' ? o.outS + ' 출발 · ' + o.r.academy : o.r.academy + ' ' + o.outS + '–' + o.outE;
+              return '<button type="button" class="og-bar ' + cls + '" data-rev="' + o.r.id + '" style="left:' + pct(a) + ';width:calc(' + pct(b) + ' - ' + pct(a) + ')" title="' + esc(o.r.academy + ' ' + o.outS + '–' + o.outE) + '">' + esc(lbl) + '</button>';
+            }).join('') + '</div></div>';
+        }).join('')
+        + (now >= lo && now <= hi ? '<div class="og-now" style="left:calc(110px + (100% - 110px) * ' + ((now - lo) / span).toFixed(4) + ')"><i>지금 ' + fromM(now) + '</i></div>' : '')
+        + '</div><div style="height:22px"></div>';
+    }
+    tl += '</div>';
+    var side = '<div class="og-card"><h3>승인 대기 <span class="og-tag no">' + pend.length + '건</span></h3>' + (pend.length ? pend.map(function (r) {
+      return '<div class="og-req"><span class="og-av' + (r.status === 'parent' ? ' mu' : '') + '">' + esc((r.studentName || '?').slice(0, 1)) + '</span><div class="t"><b>' + esc(r.studentName) + '</b><div>' + KIND[r.kind] + ' · ' + esc(r.academy) + '</div><div>' + esc(daysTxt(r)) + ' ' + esc(classTxt(r)) + '</div>'
+        + '<small>' + (r.by && r.by.role === 'parent' ? '학부모 신청' : r.status === 'parent' ? '학생 신청 · 학부모 확인 대기' : r.parentOk ? '학생 신청 · 학부모 확인 완료' : '학생 신청') + ' · ' + ago(r.createdAt) + '</small></div>'
+        + '<button class="og-btn ' + (r.status === 'parent' ? '' : 'pri') + '" data-rev="' + r.id + '" style="height:34px;padding:0 12px">검토</button></div>';
+    }).join('') : '<div class="og-empty" style="padding:16px 4px">대기 중인 신청이 없어요</div>') + '</div>';
+    return h + '<div class="og-main">' + tl + '<div class="og-side">' + side + '</div></div>';
+  }
+
+  function vWeek() {
+    var ws = addD(weekStart(today()), 7 * O.week), td = today();
+    var days = []; for (var i = 0; i < 7; i++) days.push(addD(ws, i));
+    var q = O.q.trim().toLowerCase();
+    var pass = function (r) {
+      if (q && String(r.studentName || '').toLowerCase().indexOf(q) < 0) return false;
+      if (O.grade !== 'all' && gradeShort(r.studentGrade) !== O.grade) return false;
+      return true;
+    };
+    var list = O.reqs.filter(pass);
+    var lo = 14 * 60, hi = 22 * 60, ev = [];
+    days.forEach(function (d, di) { occsOn(list, d).forEach(function (o) { ev.push({ di: di, o: o }); lo = Math.min(lo, Math.floor(toM(o.r.slots[0] && o.s) / 60) * 60, Math.floor(toM(o.outS) / 60) * 60); hi = Math.max(hi, Math.ceil(toM(o.outE) / 60) * 60); }); });
+    lo = Math.max(6 * 60, lo); hi = Math.min(24 * 60, hi);
+    var PX = 46, H = (hi - lo) / 60 * PX;
+    var studs = {}; ev.forEach(function (x) { studs[x.o.r.studentUid] = 1; });
+    var e1 = days[0], e7 = days[6];
+    var h = '<div class="og-tools"><div class="og-search">' + ico('search', 16) + '<input id="og-q" placeholder="학생 이름" value="' + esc(O.q) + '" aria-label="학생 이름 검색"></div>'
+      + ['all', '중1', '중2', '중3', '고1', '고2', '고3', 'N수'].map(function (g) { return '<button type="button" class="og-chip' + (O.grade === g ? ' on' : '') + '" data-grade="' + g + '">' + (g === 'all' ? '전체' : g) + '</button>'; }).join('')
+      + '<span style="margin-left:auto;display:flex;align-items:center;gap:6px"><button class="og-btn" data-wk="-1" aria-label="지난주" style="width:38px;padding:0">' + ico('chevL', 16) + '</button><b style="font-size:13.5px;min-width:120px;text-align:center">' + md(e1) + ' ~ ' + md(e7) + '</b><button class="og-btn" data-wk="1" aria-label="다음 주" style="width:38px;padding:0">' + ico('chevR', 16) + '</button>' + (O.week ? '<button class="og-btn soft" data-wk="0">이번 주</button>' : '') + '</span></div>';
+    var grid = '<div class="og-card og-wk"><h3>주간 학원 시간표<span class="r">학원 다니는 학생 ' + Object.keys(studs).length + '명 · 외출 시간 기준</span></h3><div class="og-wk-in"><div></div>'
+      + days.map(function (d) { return '<div class="og-wk-h' + (d === td ? ' today' : '') + '">' + DOW[dowOf(d)] + ' ' + (+d.split('-')[2]) + '</div>'; }).join('')
+      + '<div class="og-wk-hours" style="height:' + H + 'px">' + (function () { var s = ''; for (var t = lo; t <= hi; t += 60) s += '<span style="top:' + ((t - lo) / 60 * PX) + 'px">' + fromM(t) + '</span>'; return s; })() + '</div>'
+      + days.map(function (d, di) {
+        var mine = ev.filter(function (x) { return x.di === di; }).sort(function (a, b) { return toM(a.o.outS) - toM(b.o.outS); });
+        // 겹치면 옆으로 나눔
+        var lanes = []; mine.forEach(function (x) { var a = toM(x.o.outS); for (var l = 0; l < lanes.length; l++) if (lanes[l] <= a) break; lanes[l] = toM(x.o.outE); x.lane = l; });
+        var nl = Math.max(1, lanes.length);
+        return '<div class="og-wk-col' + (d === td ? ' today' : '') + '" style="height:' + H + 'px;background-size:100% ' + PX + 'px">' + mine.map(function (x) {
+          var a = toM(x.o.outS), b = toM(x.o.outE), sel = O.sel === x.o.r.studentUid;
+          return '<button type="button" class="og-ev' + (sel ? ' sel' : '') + '" data-stu="' + x.o.r.studentUid + '" style="top:' + ((a - lo) / 60 * PX + 1) + 'px;height:' + Math.max(22, (b - a) / 60 * PX - 2) + 'px;left:calc(' + (x.lane / nl * 100) + '% + 3px);right:auto;width:calc(' + (100 / nl) + '% - 6px);--c:' + (x.o.r.kind === 'once' ? '#C9862A' : '#7B1D1D') + '" title="' + esc(x.o.r.studentName + ' · ' + x.o.r.academy + ' ' + x.o.outS + '–' + x.o.outE) + '"><b>' + esc(x.o.r.studentName) + ' ' + esc(x.o.r.subject || x.o.r.academy) + '</b><small>' + x.o.outS + '–' + x.o.outE + '</small></button>';
+        }).join('') + '</div>';
+      }).join('') + '</div>' + (ev.length ? '' : '<div class="og-empty">이 주에는 학원·외출 일정이 없어요</div>') + '</div>';
+    return h + '<div class="og-main">' + grid + '<div class="og-side">' + studentPanel() + '</div></div>';
+  }
+
+  function studentPanel() {
+    if (!O.sel) return '<div class="og-card"><h3>학생별 일정</h3><div class="og-empty" style="padding:14px 4px">시간표에서 일정을 누르면 그 학생의 학원·외출이 여기에 보여요.<br><br><button class="og-btn soft" data-og="new">' + ico('plus', 15) + '학생 골라 대신 등록</button></div></div>';
+    var s = stuOf(O.sel) || {}, list = O.reqs.filter(function (r) { return r.studentUid === O.sel; });
+    var name = s.name || (list[0] && list[0].studentName) || '';
+    var order = { approved: 0, pending: 1, parent: 1, rejected: 2, ended: 3, cancelled: 4 };
+    list.sort(function (a, b) { return (order[a.status] || 9) - (order[b.status] || 9) || ms(b.createdAt) - ms(a.createdAt); });
+    return '<div class="og-card"><h3><span class="og-av lg">' + esc(name.slice(0, 1)) + '</span><span style="min-width:0">' + esc(name) + '<small style="display:block;font-size:12px;font-weight:500;color:var(--tx3)">' + esc(gradeShort(s.grade)) + ((s.parents || []).length ? ' · 학부모 ' + s.parents.length + '명 연결' : '') + '</small></span><span class="r"><button class="og-x" data-og="unsel" aria-label="닫기">' + ico('x', 16) + '</button></span></h3>'
+      + (list.length ? list.slice(0, 12).map(function (r) {
+        return '<div class="og-sp-item"><div class="h"><b>' + esc(r.academy) + '</b>' + tag(r.status) + '<span class="d">' + esc(daysTxt(r)) + '</span></div>'
+          + '<p>' + (r.subject ? esc(r.subject) + '<br>' : '') + esc(classTxt(r)) + (r.status === 'approved' ? ' · 외출 ' + esc(outTxt(r)) : '') + (r.kind === 'regular' ? '<br>' + md(r.startDate) + ' ~ ' + (r.endDate ? md(r.endDate) : '') : '') + '</p>'
+          + (r.reject && r.status === 'rejected' ? '<p style="color:var(--red)">반려: ' + esc(r.reject.reason) + (r.reject.mode === 'blocked' && !r.reject.unblocked ? ' (재신청 불가)' : '') + '</p>' : '')
+          + '<div class="btns"><button class="og-btn" data-rev="' + r.id + '">' + (r.status === 'pending' || r.status === 'parent' ? '검토' : '자세히') + '</button></div></div>';
+      }).join('') : '<div class="og-empty" style="padding:12px">신청 내역이 없어요</div>')
+      + '<button class="og-btn soft" data-og="new-sel" style="width:100%;margin-top:10px">' + ico('plus', 15) + '이 학생 일정 대신 등록</button></div>';
+  }
+
+  function vLog() {
+    var list = O.reqs.slice().sort(function (a, b) { return ms(b.updatedAt || b.createdAt) - ms(a.updatedAt || a.createdAt); });
+    var f = O.logF || 'all';
+    if (f !== 'all') list = list.filter(function (r) { return f === 'wait' ? (r.status === 'pending' || r.status === 'parent') : r.status === f; });
+    var h = '<div class="og-tools">' + [['all', '전체'], ['wait', '대기'], ['approved', '승인'], ['rejected', '반려'], ['ended', '종료'], ['cancelled', '취소']].map(function (x) { return '<button type="button" class="og-chip' + (f === x[0] ? ' on' : '') + '" data-logf="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    return h + (list.length ? '<div class="og-list">' + list.slice(0, 120).map(function (r) {
+      return '<div class="og-card" style="padding:14px 16px"><div class="og-req" style="padding:0;border:none"><span class="og-av">' + esc((r.studentName || '?').slice(0, 1)) + '</span><div class="t"><b>' + esc(r.studentName) + '</b> ' + tag(r.status) + '<div>' + KIND[r.kind] + ' · ' + esc(r.academy) + '</div><div>' + esc(daysTxt(r)) + ' ' + esc(r.status === 'approved' ? '외출 ' + outTxt(r) : classTxt(r)) + '</div><small>' + (r.decidedByName ? '처리 ' + esc(r.decidedByName) + ' · ' : '') + ago(r.updatedAt || r.createdAt) + '</small></div><button class="og-btn" data-rev="' + r.id + '" style="height:32px;padding:0 10px;font-size:12px">' + (r.status === 'pending' || r.status === 'parent' ? '검토' : '자세히') + '</button></div></div>';
+    }).join('') + '</div>' : '<div class="og-card"><div class="og-empty">신청 기록이 없어요</div></div>');
+  }
+
+  function pickStudent(cb) {
+    var st = O.students.slice().sort(function (a, b) { return (a.name || '').localeCompare(b.name || '', 'ko'); });
+    modal('<div class="og-mh"><div><b>학생 고르기</b><small>이 학생의 학원·외출을 대신 등록해요</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
+      + '<div class="og-mb"><div class="og-search" style="max-width:none">' + ico('search', 16) + '<input id="og-pq" placeholder="이름 검색" aria-label="학생 검색"></div><div id="og-pl" style="display:flex;flex-direction:column"></div></div>', function (ov) {
+        function draw(v) {
+          v = (v || '').trim();
+          ov.querySelector('#og-pl').innerHTML = st.filter(function (s) { return !v || (s.name || '').indexOf(v) >= 0; }).slice(0, 60).map(function (s) {
+            return '<button type="button" data-pick="' + s.uid + '" style="display:flex;align-items:center;gap:10px;padding:10px 4px;border:none;border-top:1px solid var(--border);background:none;font:inherit;cursor:pointer;text-align:left"><span class="og-av">' + esc((s.name || '?').slice(0, 1)) + '</span><b style="font-size:14px;flex:1">' + esc(s.name) + '</b><small style="color:var(--tx3)">' + esc(gradeShort(s.grade)) + '</small></button>';
+          }).join('');
+        }
+        draw(''); ov.querySelector('#og-pq').addEventListener('input', function () { draw(this.value); }); ov.querySelector('#og-pq').focus();
+        ov.querySelector('#og-pl').addEventListener('click', function (e) { var b = e.target.closest('[data-pick]'); if (!b) return; var s = stuOf(b.getAttribute('data-pick')); closeModal(); cb(s); });
+      });
+  }
+  function staffNew(s) { if (!s) return; openForm({ staff: true, studentUid: s.uid, studentName: s.name, studentGrade: s.grade, onSubmit: submitStaff }); }
+
+  document.addEventListener('click', function (e) {
+    var root = document.getElementById('og-teacher'); if (!root || !root.contains(e.target)) return;
+    var t = e.target.closest('[data-tab],[data-rev],[data-og],[data-stu],[data-wk],[data-grade],[data-logf]'); if (!t) return;
+    if (t.hasAttribute('data-tab')) { O.tab = t.getAttribute('data-tab'); drawTeacher(); }
+    else if (t.hasAttribute('data-rev')) openReview(t.getAttribute('data-rev'));
+    else if (t.hasAttribute('data-stu')) { O.sel = t.getAttribute('data-stu'); drawTeacher(); }
+    else if (t.hasAttribute('data-wk')) { var v = +t.getAttribute('data-wk'); O.week = v === 0 ? 0 : O.week + v; drawTeacher(); }
+    else if (t.hasAttribute('data-grade')) { O.grade = t.getAttribute('data-grade'); drawTeacher(); }
+    else if (t.hasAttribute('data-logf')) { O.logF = t.getAttribute('data-logf'); drawTeacher(); }
+    else { var a = t.getAttribute('data-og'); if (a === 'new') pickStudent(staffNew); else if (a === 'new-sel') staffNew(stuOf(O.sel) || { uid: O.sel, name: (O.reqs.filter(function (r) { return r.studentUid === O.sel; })[0] || {}).studentName }); else if (a === 'unsel') { O.sel = null; drawTeacher(); } }
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target && e.target.id === 'og-q') { O.q = e.target.value; var pos = e.target.selectionStart; drawTeacher(); var i = document.getElementById('og-q'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (x) { } } }
+  });
+
+  /* 사이드바에 '외출 관리'(17) 넣기 — 시간표 바로 위 */
+  var ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + IC.door + '</svg>';
+  function hookTeacher() {
+    if (!window.buildTeacherTabs || !window.renderTeacher || window.buildTeacherTabs._og) return false;
+    var _bt = window.buildTeacherTabs;
+    window.buildTeacherTabs = function () {
+      var r = _bt.apply(this, arguments);
+      [['tnav-13', 'tnav-17', 'teacher-nav-item', '<span>외출 관리</span>'], ['tsb-13', 'tsb-17', 'dt-sb-item', '<span class="dt-sb-item-label">외출 관리</span>']].forEach(function (x) {
+        var ref = document.getElementById(x[0]); if (!ref || document.getElementById(x[1])) return;
+        var a = document.createElement('div'); a.className = x[2]; a.id = x[1]; a.dataset.idx = '17'; a.setAttribute('onclick', 'teacherTab(17)'); a.innerHTML = ICON + x[3];
+        ref.parentNode.insertBefore(a, ref);
+      });
+      setTimeout(function () { css(); listen(); }, 800);
+      return r;
+    };
+    window.buildTeacherTabs._og = true;
+    var _rt = window.renderTeacher;
+    window.renderTeacher = function (i) {
+      if (i !== 17) return _rt.apply(this, arguments);
+      try { _rt.call(this, -1); } catch (e) { }
+      var c = document.getElementById('teacher-content');
+      c.innerHTML = '<div class="teacher-content-inner" style="padding-top:22px"><div id="og-host"></div></div>';
+      teacherMount(document.getElementById('og-host'));
+    };
+    return true;
+  }
+  (function wait(n) { if (!hookTeacher() && n < 200) setTimeout(function () { wait(n + 1); }, 50); })(0);
+
+  /* =====================================================
+   *  학생 화면
+   * ===================================================== */
+  function listenMine() {
+    if (O.myUnsub) return;
+    var f = F(), m = me(); if (!m.uid) return;
+    O.myUnsub = f.onSnapshot(f.query(f.collection(f.db, 'outingRequests'), f.where('studentUid', '==', m.uid)), function (s) {
+      O.mine = s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      if (document.getElementById('og-st')) drawStudent();
+    }, function () { });
+  }
+  function openStudent(tab) {
+    css(); listenMine();
+    if (window.mpCloseSheets) try { window.mpCloseSheets(); } catch (e) { }
+    O.stab = tab || 'today';
+    var el = document.getElementById('og-st');
+    if (!el) { el = document.createElement('div'); el.id = 'og-st'; el.className = 'og-st'; document.body.appendChild(el); }
+    drawStudent();
+    if (O.stTick) clearInterval(O.stTick);
+    O.stTick = setInterval(function () { if (!document.getElementById('og-st')) { clearInterval(O.stTick); return; } if (O.stab === 'today') drawStudent(); }, 30000);
+  }
+  window.mpOpenOuting = openStudent;
+  function closeStudent() { var el = document.getElementById('og-st'); if (el) el.remove(); }
+
+  function drawStudent() {
+    var el = document.getElementById('og-st'); if (!el) return;
+    var h = '<div class="og-st-in"><div class="og-st-top"><button class="og-ib" data-s="close" aria-label="닫기">' + ico('back', 22, 2) + '</button><h2>학원 · 외출</h2></div>'
+      + '<div class="og-seg" role="tablist"><button type="button" role="tab" data-stab="today" class="' + (O.stab === 'today' ? 'on' : '') + '" style="flex:1;justify-content:center">오늘</button><button type="button" role="tab" data-stab="mine" class="' + (O.stab === 'mine' ? 'on' : '') + '" style="flex:1;justify-content:center">내 학원·신청</button></div>'
+      + (O.stab === 'mine' ? vMine() : vStuToday()) + '</div>'
+      + '<button class="og-fab" data-s="new">' + ico('plus', 18, 2.2) + '학원 · 외출 신청</button>';
+    el.innerHTML = h;
+  }
+  function vStuToday() {
+    var td = today(), now = nowM(), occ = occsOn(O.mine, td);
+    var cur = occ.filter(function (o) { return toM(o.outS) <= now && now < toM(o.outE); })[0];
+    var next = occ.filter(function (o) { return toM(o.outS) > now; })[0];
+    var h = '';
+    if (cur) {
+      var a = toM(cur.outS), b = toM(cur.outE), left = b - now, C = 2 * Math.PI * 38, frac = Math.max(0, Math.min(1, left / (b - a)));
+      h += '<div class="og-hero"><div class="ring"><svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="44" cy="44" r="38" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="8"/><circle cx="44" cy="44" r="38" fill="none" stroke="#F3C987" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (C * frac).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 44 44)"/></svg><div><small>남은 시간</small><b>' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + '</b></div></div>'
+        + '<div style="min-width:0"><div class="k">외출 중</div><h4>' + esc(cur.r.academy) + (cur.r.subject ? ' ' + esc(cur.r.subject) : '') + '</h4><p>' + cur.outE + '까지 돌아와요</p></div></div>';
+    } else if (next) {
+      var m = toM(next.outS) - now;
+      h += '<div class="og-hero next"><div style="width:52px;height:52px;border-radius:14px;background:var(--burg-l);color:var(--burg);display:flex;align-items:center;justify-content:center;flex:none">' + ico('walk', 26) + '</div><div style="min-width:0"><div class="k">' + (m < 60 ? m + '분 뒤 외출' : '오늘 ' + next.outS + ' 외출') + '</div><h4>' + esc(next.r.academy) + (next.r.subject ? ' ' + esc(next.r.subject) : '') + '</h4><p style="color:var(--tx3)">' + next.outS + ' 나감 · ' + next.outE + ' 복귀 · 수업 ' + next.s + '–' + next.e + '</p></div></div>';
+    }
+    // 교시 + 외출 타임라인
+    var items = blocks().filter(function (x) { return x.type === 'class'; }).map(function (x) { return { k: 'c', a: toM(x.s), b: toM(x.e), t: x.label, s: x.s, e: x.e }; });
+    occ.forEach(function (o) { items.push({ k: 'o', a: toM(o.outS), b: toM(o.outE), t: '외출 · ' + o.r.academy + (o.r.subject ? ' ' + o.r.subject : ''), s: o.outS, e: o.outE }); });
+    items.sort(function (x, y) { return x.a - y.a || (x.k === 'o' ? -1 : 1); });
+    var k = kst();
+    h += '<div style="display:flex;align-items:baseline;justify-content:space-between"><b style="font-size:14.5px">오늘 · ' + (k.getMonth() + 1) + '월 ' + k.getDate() + '일 ' + DOW[k.getDay()] + '요일</b><span style="font-size:12px;color:var(--tx3)">' + (occ.length ? '외출 ' + occ.length + '건' : '외출 없는 날') + '</span></div>';
+    h += '<div class="og-tlv">' + items.map(function (x) {
+      var st = now >= x.b ? 'done' : now >= x.a ? 'cur' : '';
+      var overl = x.k === 'c' && occ.some(function (o) { return toM(o.outS) < x.b && toM(o.outE) > x.a; });
+      return '<div class="og-tlv-i"><span class="og-dot ' + (x.k === 'o' && !st ? 'out' : st) + '"></span><div class="og-tlv-c' + (x.k === 'o' ? ' out' : '') + '"><div class="h"><b>' + esc(x.t) + '</b><span>' + x.s + '–' + x.e + '</span></div>'
+        + (x.k === 'o' && st === 'cur' ? '<small>지금 외출 중</small>' : overl ? '<small style="color:#7A4E0B">외출로 일부 빠져요</small>' : '') + '</div></div>';
+    }).join('') + '</div>';
+    if (!occ.length && !O.mine.length) h += '<div class="og-empty">학원에 다니거나 외출할 일이 있으면 아래 [학원 · 외출 신청]을 눌러 주세요.</div>';
+    return h;
+  }
+  function vMine() {
+    var order = { approved: 0, parent: 1, pending: 1, rejected: 2, ended: 3, cancelled: 4 };
+    var list = O.mine.filter(function (r) { return r.status !== 'cancelled' || (Date.now() - ms(r.updatedAt)) < 7 * 864e5; }).sort(function (a, b) { return (order[a.status] || 9) - (order[b.status] || 9) || ms(b.createdAt) - ms(a.createdAt); });
+    var td = today();
+    list = list.filter(function (r) { return !(r.kind === 'once' && r.status === 'approved' && r.date < addD(td, -7)); });
+    if (!list.length) return '<div class="og-empty">아직 신청한 학원·외출이 없어요</div>';
+    var reg = list.filter(function (r) { return r.kind === 'regular' && r.status === 'approved'; }).length;
+    return '<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:14px">다니는 학원 ' + reg + '곳</b><span style="font-size:12px;color:var(--tx3)">신청 ' + list.length + '건</span></div>'
+      + list.map(function (r) {
+        var ds = (r.slots || []).map(function (x) { return x.dow; });
+        var rej = r.status === 'rejected' && r.reject;
+        var canRe = rej && (r.reject.mode === 'resubmit' || r.reject.unblocked);
+        return '<div class="og-card og-sc"><div class="top"><b>' + esc(r.academy) + '</b>' + (r.kind === 'once' ? '<span class="og-tag once">하루 외출</span>' : '') + tag(r.status) + '</div>'
+          + (r.subject ? '<div class="sub">' + esc(r.subject) + '</div>' : '')
+          + (r.kind === 'regular' ? '<div class="og-days">' + ORDER.map(function (d) { return '<span class="og-day sm' + (ds.indexOf(d) >= 0 ? ' on' : ' off') + '">' + DOW[d] + '</span>'; }).join('') + '</div>' : '<div class="sub">' + esc(mdDow(r.date)) + '</div>')
+          + '<div class="tm"><div><span>' + (r.kind === 'once' ? '신청 시간' : '수업') + '</span><b>' + esc(classTxt(r)) + '</b></div>' + (r.status === 'approved' ? '<div class="o"><span>외출</span><b>' + esc(outTxt(r)) + '</b></div>' : '') + '</div>'
+          + (r.kind === 'regular' ? '<div class="sub">' + md(r.startDate) + ' ~ ' + (r.endDate ? md(r.endDate) : '') + '</div>' : '')
+          + (rej ? '<div class="og-rej"><div class="t"><b>' + esc(r.reject.byName || '선생님') + (r.reject.by === 'parent' ? '' : ' 선생님') + ':</b> ' + esc(r.reject.reason) + (canRe ? '' : '<br><span style="color:var(--red)">같은 내용으로는 다시 신청할 수 없어요. 선생님과 상담해 주세요.</span>') + '</div>' + (canRe ? '<button class="og-btn pri" data-re="' + r.id + '" style="height:36px;font-size:12.5px">고쳐서 다시 신청</button>' : '') + '</div>' : '')
+          + (r.status === 'parent' || r.status === 'pending' ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="sub">' + (r.status === 'parent' ? '학부모님이 확인하면 선생님께 넘어가요' : '선생님이 확인하고 있어요') + '</span><button class="og-btn" data-cancel="' + r.id + '" style="height:32px;font-size:12px">신청 취소</button></div>' : '')
+          + '</div>';
+      }).join('');
+  }
+  document.addEventListener('click', function (e) {
+    var root = document.getElementById('og-st'); if (!root || !root.contains(e.target)) return;
+    var t = e.target.closest('[data-s],[data-stab],[data-re],[data-cancel]'); if (!t) return;
+    if (t.hasAttribute('data-stab')) { O.stab = t.getAttribute('data-stab'); drawStudent(); return; }
+    if (t.hasAttribute('data-re')) { var r = O.mine.filter(function (x) { return x.id === t.getAttribute('data-re'); })[0]; if (r) openForm({ req: r }); return; }
+    if (t.hasAttribute('data-cancel')) {
+      var id = t.getAttribute('data-cancel'), rq = O.mine.filter(function (x) { return x.id === id; })[0];
+      if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = '정말 취소할까요?'; t.classList.add('pri'); return; }
+      var f = F(); f.updateDoc(f.doc(f.db, 'outingRequests', id), { status: 'cancelled', parentOk: null, updatedAt: f.serverTimestamp(), history: (rq.history || []).concat([hist('학생이 취소')]) }).then(function () { toast('신청을 취소했어요'); }, function (er) { toast('취소하지 못했어요: ' + er.message); });
+      return;
+    }
+    var a = t.getAttribute('data-s');
+    if (a === 'close') closeStudent();
+    else if (a === 'new') openForm({});
+  });
+
+  /* 학생 시간표 창에 [학원·외출] 버튼 */
+  (function hookTT(n) {
+    if (!window.mpOpenTimetable) { if (n < 200) setTimeout(function () { hookTT(n + 1); }, 50); return; }
+    var _o = window.mpOpenTimetable;
+    window.mpOpenTimetable = function () {
+      var r = _o.apply(this, arguments);
+      if (isStaff()) return r;
+      (function add(k) {
+        var h = document.querySelector('.mp-sheet h3, .mp-ov h3');
+        var hs = Array.prototype.slice.call(document.querySelectorAll('h3')).filter(function (x) { return /시간표/.test(x.textContent) && x.offsetParent; });
+        h = hs[hs.length - 1];
+        if (!h) { if (k < 40) setTimeout(function () { add(k + 1); }, 60); return; }
+        if (h.parentNode.querySelector('.og-ttbtn')) return;
+        var b = document.createElement('button'); b.className = 'og-btn pri og-ttbtn'; b.type = 'button';
+        b.style.cssText = 'width:100%;height:46px;margin:4px 0 10px;font-size:14px';
+        b.innerHTML = ico('walk', 18) + '학원 · 외출 (신청·오늘 일정)';
+        b.onclick = function () { openStudent('today'); };
+        css(); h.parentNode.insertBefore(b, h.nextSibling);
+      })(0);
+      return r;
+    };
+  })(0);
+})();

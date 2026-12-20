@@ -215,6 +215,23 @@ service cloud.firestore {
       allow delete: if isStaff();
     }
 
+    // ---------- 학원·외출 신청 ----------
+    // 학생: 본인 신청서만. 승인·반려·외출 시간 확정은 선생님만. 학부모는 서버 API로 확인·신청
+    match /outingRequests/{id} {
+      allow read: if isStaff() || owns('studentUid');
+      allow create: if isStaff()
+        || (willOwn('studentUid') && request.resource.data.status in ['parent', 'pending']
+            && request.resource.data.by.role == 'student' && request.resource.data.parentOk == null);
+      allow update: if isStaff()
+        || (owns('studentUid') && willOwn('studentUid')
+            && resource.data.status in ['parent', 'pending', 'rejected']
+            && request.resource.data.status in ['parent', 'pending', 'cancelled']
+            && (resource.data.status != 'rejected' || resource.data.reject.mode == 'resubmit')
+            && request.resource.data.parentOk == null
+            && keeps(['branch', 'by', 'decidedBy', 'decidedByName', 'decidedAt', 'createdAt']));
+      allow delete: if isStaff();
+    }
+
     // ---------- 채팅 ----------
     function roomPath(roomId) { return /databases/$(database)/documents/chatRooms/$(roomId); }
     function inRoom(roomId) {
