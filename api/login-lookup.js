@@ -23,18 +23,94 @@ module.exports = async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   let body = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch (e) { body = {}; } }
+  if (body && body.action === "parentData") return parentData(body, res);
   const username = String((body && body.username) || "").trim();
-  const type = (body && body.type) === "teacher" ? "teacher" : "student";
+  const t = body && body.type;
+  const type = t === "teacher" ? "teacher" : t === "parent" ? "parent" : "student";
   if (!username || username.length > 60) return res.status(400).json({ error: "아이디를 입력해 주세요." });
   try {
     ensureFirebaseAdmin();
     const snap = await admin.firestore().collection("users").where("username", "==", username).get();
     const accounts = snap.docs
       .map(d => d.data())
-      .filter(u => u.email && (type === "teacher" ? (u.role === "teacher" || u.role === "master") : u.role === "student"))
+      .filter(u => u.email && (type === "teacher" ? (u.role === "teacher" || u.role === "master") : u.role === type))
       .map(u => ({ email: u.email, role: u.role }));
     return res.status(200).json({ found: !snap.empty, accounts });
   } catch (e) {
     return res.status(500).json({ error: "조회 실패" });
   }
 };
+
+/* ------------------------------------------------------------
+ * 학부모 화면 데이터 (action: "parentData")
+ *  - 학부모는 보안 규칙상 학생 데이터를 직접 읽지 못함 → 이 서버가 대신 읽어 줌
+ *  - 로그인 토큰으로 본인 확인 → 학부모 계정 + 연결된 자녀인지 확인 후 그 자녀 것만 돌려줌
+ *  - 채팅·다른 학생 정보·단어 답안 원문은 보내지 않음
+ * ------------------------------------------------------------ */
+function ms(v) {
+  if (!v) return null;
+  if (typeof v === "number") return v;
+  if (v.toMillis) return v.toMillis();
+  if (v._seconds) return v._seconds * 1000;
+  return null;
+}
+function kstDate(offsetDays) {
+  const d = new Date(Date.now() + 9 * 3600000 - 4 * 3600000 + (offsetDays || 0) * 86400000); // 새벽 4시 기준 하루
+  return d.toISOString().slice(0, 10);
+}
+async function parentData(body, res) {
+  try {
+    ensureFirebaseAdmin();
+    const token = String(body.idToken || "");
+    if (!token) return res.status(401).json({ error: "로그인이 필요합니다." });
+    const decoded = await admin.auth().verifyIdToken(token);
+    const db = admin.firestore();
+    const meSnap = await db.collection("users").doc(decoded.uid).get();
+    const me = meSnap.exists ? meSnap.data() : null;
+    if (!me || me.role !== "parent" || me.suspended === true) return res.status(403).json({ error: "학부모 계정이 아닙니다." });
+    const kids = Array.isArray(me.children) ? me.children : [];
+    if (!kids.length) return res.status(200).json({ children: [], child: null });
+    const childSnaps = await Promise.all(kids.map(id => db.collection("users").doc(id).get()));
+    const children = childSnaps.filter(d => d.exists).map(d => {
+      const u = d.data();
+      return { uid: d.id, name: u.name || "", school: u.school || "", grade: u.grade || "", branch: u.branch || "" };
+    });
+    const want = String(body.childUid || "");
+    const child = children.find(c => c.uid === want) || children[0];
+    if (!child) return res.status(200).json({ children: [], child: null });
+    const c = child.uid;
+    const from = kstDate(-41); // 6주
+    const [todoS, planS, comS, ptS, grS, wrS, ttS] = await Promise.all([
+      db.collection("todos").where("uid", "==", c).select("date", "title", "subject", "status", "studyTime").get(),
+      db.collection("planners").where("uid", "==", c).select("date", "submittedAt").get(),
+      db.collection("comments").where("studentUid", "==", c).get(),
+      db.collection("points").where("studentUid", "==", c).select("type", "reason", "points", "createdAt", "givenByName").get(),
+      db.collection("grades").where("uid", "==", c).select("type", "examName", "examDate", "scores", "createdAt").get(),
+      db.collection("wordResults").where("studentUid", "==", c).select("title", "kind", "score", "total", "passed", "date", "createdAt", "attempt").get(),
+      child.branch ? db.collection("timetables").doc(child.branch).get() : Promise.resolve(null)
+    ]);
+    const todos = todoS.docs.map(d => d.data()).filter(t => t.date && t.date >= from)
+      .map(t => ({ date: t.date, title: t.title || "", subject: t.subject || "", status: t.status || "none", studyTime: t.studyTime || null }));
+    const planners = planS.docs.map(d => d.data()).filter(p => p.date && p.date >= from && p.submittedAt)
+      .map(p => ({ date: p.date, submittedAt: ms(p.submittedAt) }));
+    const comments = comS.docs.map(d => Object.assign({ id: d.id }, d.data()))
+      .filter(x => x.parentVisible !== false)
+      .map(x => ({ id: x.id, teacherName: x.teacherName || "", content: x.content || "", createdAt: ms(x.createdAt) }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 40);
+    const points = ptS.docs.map(d => d.data())
+      .map(x => ({ type: x.type, reason: x.reason || "", points: Number(x.points) || 0, by: x.givenByName || "", createdAt: ms(x.createdAt) }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const grades = grS.docs.map(d => d.data())
+      .map(g => ({ type: g.type || "mock", examName: g.examName || "", examDate: g.examDate || "", scores: g.scores || {}, createdAt: ms(g.createdAt) }))
+      .sort((a, b) => String(b.examDate).localeCompare(String(a.examDate)) || (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 30);
+    const words = wrS.docs.map(d => d.data())
+      .map(w => ({ title: w.title || "", kind: w.kind || "normal", score: w.score, total: w.total, passed: !!w.passed, date: w.date || "", attempt: w.attempt || 1, createdAt: ms(w.createdAt) }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 60);
+    const timetable = ttS && ttS.exists ? (ttS.data().blocks || null) : null;
+    return res.status(200).json({ children, child, today: kstDate(0), todos, planners, comments, points, grades, words, timetable, now: Date.now() });
+  } catch (e) {
+    const code = String(e && e.code || "");
+    if (code.indexOf("auth/") === 0) return res.status(401).json({ error: "다시 로그인해 주세요." });
+    return res.status(500).json({ error: "불러오기 실패" });
+  }
+}

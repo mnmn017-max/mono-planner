@@ -6,6 +6,7 @@ rules_version = '2';
 //  - 마스터: 전부 가능
 //  - 선생님: 운영에 필요한 전부 가능 (단, 마스터 계정 생성·권한 변경 불가)
 //  - 학생: 본인 데이터만 쓰기, 공용 정보(시험·공지·랭킹용 데이터)는 읽기
+//  - 학부모: 본인 계정 문서만 읽기. 자녀 데이터는 서버 API(/api/login-lookup parentData)가 확인 후 대신 읽어 줌
 //  - 서버 API(api/*.js)는 관리자 키를 쓰므로 이 규칙과 무관
 // ============================================================
 service cloud.firestore {
@@ -15,7 +16,8 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function uid() { return request.auth.uid; }
     function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
-    function isMember() { return signedIn() && exists(userPath()); }
+    // 학부모 계정(role 'parent')은 '회원'에서 뺌 → 학생·선생님용 공용 읽기(랭킹·성적 통계 등)가 학부모에게 열리지 않음
+    function isMember() { return signedIn() && exists(userPath()) && get(userPath()).data.role in ['student', 'teacher', 'master']; }
     function myRole() { return get(userPath()).data.role; }
     function isMaster() { return isMember() && myRole() == 'master'; }
     function isStaff() { return isMember() && myRole() in ['teacher', 'master']; }
@@ -36,7 +38,7 @@ service cloud.firestore {
       // 랭킹·채팅 상대 목록 등에서 학생도 다른 사람 이름을 봄 → 로그인한 회원만 읽기
       allow read: if isMember() || (signedIn() && userId == uid());
       // 계정 생성은 선생님 이상. 선생님은 마스터 계정을 만들 수 없음
-      allow create: if isStaff() && request.resource.data.role in ['student', 'teacher'];
+      allow create: if isStaff() && request.resource.data.role in ['student', 'teacher', 'parent'];
       // 선생님: 다른 계정 정보 수정 가능하지만 role(권한)은 못 바꿈
       allow update: if (isStaff() && keeps(['role']) && resource.data.role != 'master')
         // 본인: 프로필·앱 설정 항목만 (권한·아이디·지점·정지 여부는 못 바꿈)

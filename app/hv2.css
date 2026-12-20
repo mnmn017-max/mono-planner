@@ -852,3 +852,5 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .dfa-st{scroll-margin-top:72px}
 .dfa-w{max-width:1080px;margin:0 auto;width:100%;grid-template-columns:300px minmax(0,1fr)}
 .dfa-main .dfs-ch5{max-width:520px}
+
+.tcm-pv{font:inherit;font-size:10.5px;font-weight:700;color:#7B1D1D;background:rgba(123,29,29,.07);border:none;border-radius:8px;padding:1px 7px;cursor:pointer}.tcm-pv.off{color:#8C7C76;background:rgba(0,0,0,.05);text-decoration:line-through}

@@ -1,7 +1,7 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, deleteField, collection, query, where, orderBy, onSnapshot, serverTimestamp, getDocs, limit, arrayUnion, increment, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, deleteField, collection, query, where, orderBy, onSnapshot, serverTimestamp, getDocs, limit, arrayUnion, arrayRemove, increment, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
 import { getStorage, ref as storageRef, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 
@@ -114,6 +114,7 @@ const storage = getStorage(app);
 window.MP_FB = { db: db, doc: doc, getDoc: getDoc, setDoc: setDoc, addDoc: addDoc, updateDoc: updateDoc, deleteDoc: deleteDoc, deleteField: deleteField, collection: collection, query: query, where: where, getDocs: getDocs, serverTimestamp: serverTimestamp,
   orderBy: orderBy, limit: limit, onSnapshot: onSnapshot, writeBatch: writeBatch, increment: increment, arrayUnion: arrayUnion,
   me: function(){ return { uid: currentUser && currentUser.uid, profile: currentProfile, branch: getBranch() }; },
+  idToken: function(){ return currentUser ? currentUser.getIdToken() : Promise.reject(new Error('로그인 필요')); },
   plannerDate: function(){ return getPlannerDate(); },
   loadStudents: function(){ return loadStudentList(); },
   push: function(uids, title, body, data){ try { _sendPushNotification(uids, title, body, data); } catch(e) {} } };
@@ -6778,6 +6779,10 @@ function _doGoToScreen(user) {
           showScreen('screen-teacher'); syncTeacherUI(); listenChatNotifs(); setTimeout(function(){ try{ _backfillUnknownGrades(); }catch(e){} }, 8000);
           registerFCMToken(user.uid);
           buildTeacherTabs(currentProfile.role === 'master'); renderTeacher(0);
+        } else if (currentProfile.role === 'parent') {
+          showScreen('screen-parent');
+          registerFCMToken(user.uid);
+          (function startParent(n){ if (window.MP_PARENT) window.MP_PARENT.start(); else if (n < 60) setTimeout(function(){ startParent(n+1); }, 100); })(0);
         } else { signOut(auth); showScreen('screen-login'); }
         // 알림 클릭으로 앱이 새로 열린 경우 - URL의 openChat 파라미터로 해당 채팅방까지 자동 이동
         _maybeOpenChatFromUrl();
@@ -6811,8 +6816,8 @@ window.doLogin = function() {
   err.textContent = '';
   if (!id || !pw) { err.textContent = '아이디와 비밀번호를 입력해주세요.'; return; }
   // [보안] 로그인 전에는 users 컬렉션을 읽을 수 없으므로 서버(/api/login-lookup)에서 로그인 이메일만 조회
-  var isTeacher = window._loginType === 'teacher';
-  fetch('/api/login-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: id, type: isTeacher ? 'teacher' : 'student' }) })
+  var lt = window._loginType === 'teacher' ? 'teacher' : window._loginType === 'parent' ? 'parent' : 'student';
+  fetch('/api/login-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: id, type: lt }) })
   .then(function(r) { if (!r.ok) throw new Error('lookup ' + r.status); return r.json(); }).then(function(info) {
     if (!info.found) { showScreen('screen-login'); document.getElementById('login-err').textContent = '아이디 또는 비밀번호가 올바르지 않습니다.'; return; }
     var matched = info.accounts || [];
@@ -6842,15 +6847,12 @@ window.doLogout = function() {
 
 window.setLoginType = function(t) {
   window._loginType = t;
-  var s = document.getElementById('ltab-s'), tv = document.getElementById('ltab-t');
-  if (!s||!tv) return;
-  if (t==='student') {
-    s.style.cssText='flex:1;height:100%;font-size:16px;cursor:pointer;border:none;background:var(--burg-l2);color:var(--burg);font-weight:600;';
-    tv.style.cssText='flex:1;height:100%;font-size:16px;cursor:pointer;border:none;background:transparent;color:var(--tx3);';
-  } else {
-    tv.style.cssText='flex:1;height:100%;font-size:16px;cursor:pointer;border:none;background:var(--burg-l2);color:var(--burg);font-weight:600;';
-    s.style.cssText='flex:1;height:100%;font-size:16px;cursor:pointer;border:none;background:transparent;color:var(--tx3);';
-  }
+  var tabs = {student:'ltab-s', teacher:'ltab-t', parent:'ltab-p'};
+  Object.keys(tabs).forEach(function(k){
+    var el = document.getElementById(tabs[k]); if (!el) return;
+    el.style.cssText = 'flex:1;height:100%;font-size:15px;cursor:pointer;border:none;'
+      + (k===t ? 'background:var(--burg-l2);color:var(--burg);font-weight:600;' : 'background:transparent;color:var(--tx3);');
+  });
 };
 
 // ── 프로필 ──
@@ -13262,10 +13264,147 @@ function buildTAccounts(){
         +'<div id="account-student-list">'+studentRows+'</div>'
         +'</div>';
 
-      return kpis + masterTools + addCard + teacherCard + studentCard;
+      // 학부모 카드 (자녀 연결)
+      return getDocs(query(collection(db,'users'),where('role','==','parent'))).catch(function(){ return {docs:[]}; }).then(function(parentSnap){
+        var parents = parentSnap.docs
+          .filter(function(d){var b=d.data().branch;return !b||b===myBranch;})
+          .map(function(d){return Object.assign({uid:d.id},d.data());})
+          .sort(function(a,b){return (a.name||'').localeCompare(b.name||'','ko');});
+        window._accountParentsRaw = parents;
+        var nameOf = {}; students.forEach(function(st){ nameOf[st.uid] = st.name; });
+        var parentRows = parents.length ? parents.map(function(pa){
+          var kids = (pa.children||[]).map(function(k){ return nameOf[k] || '(삭제된 학생)'; });
+          var isSus = pa.suspended === true;
+          var b = 'padding:6px 10px;border-radius:6px;font-size:11px;cursor:pointer;font-weight:600;';
+          return '<div class="account-row" style="display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--surface);border-radius:10px;margin-bottom:6px;'+(isSus?'opacity:0.55;':'')+'">'
+            +'<div style="width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#3D2B2B,#7A6060);display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:700;flex-shrink:0;">'+escapeHtml((pa.name||'?').slice(0,1))+'</div>'
+            +'<div style="flex:1;min-width:0;">'
+            +'<div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;"><div style="font-size:14px;font-weight:600;color:var(--tx1);">'+escapeHtml(pa.name||'')+'</div>'
+            +(isSus?'<span style="font-size:10px;padding:2px 6px;background:var(--red-l);color:var(--red);border-radius:4px;font-weight:600;">정지</span>':'')+'</div>'
+            +'<div style="font-size:12px;color:var(--tx3);">자녀 · '+(kids.length?escapeHtml(kids.join(', ')):'<span style="color:var(--red)">연결 안 됨</span>')+'</div>'
+            +'<div style="font-size:11px;color:var(--tx4);margin-top:1px;">ID: '+escapeHtml(pa.username||'-')+'</div>'
+            +'</div>'
+            +'<div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">'
+            +'<button onclick="openParentModal(\''+pa.uid+'\')" style="'+b+'background:var(--burg-l);border:1px solid var(--burg-l2);color:var(--burg);">자녀 연결</button>'
+            +(isMaster?'<button onclick="openResetPasswordModal(\''+pa.uid+'\',\''+escapeHtml(pa.name||'')+'\')" style="'+b+'background:#eef2ff;border:1px solid rgba(79,70,229,0.2);color:#4338ca;">🔑 비밀번호</button>'
+              +'<button onclick="toggleSuspendAccount(\''+pa.uid+'\',\''+escapeHtml(pa.name||'')+'\','+isSus+')" style="'+b+'background:'+(isSus?'var(--green-l)':'#fef3c7')+';border:1px solid rgba(217,119,6,0.25);color:'+(isSus?'var(--green)':'#92400e')+';">'+(isSus?'정지 해제':'이용정지')+'</button>'
+              +'<button onclick="deleteParentAccount(\''+pa.uid+'\')" style="'+b+'background:var(--red-l);border:1px solid rgba(185,28,28,0.2);color:var(--red);">삭제</button>':'')
+            +'</div></div>';
+        }).join('') : '<div style="color:var(--tx3);font-size:13px;text-align:center;padding:20px;">아직 학부모 계정이 없습니다</div>';
+        var parentCard = '<div class="card">'
+          +'<div class="card-h"><div class="card-title">학부모 계정</div><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:12px;color:var(--tx3);">총 '+parents.length+'명</span>'
+          +'<button onclick="openParentModal()" style="font-size:12px;padding:6px 12px;border-radius:8px;border:none;background:var(--burg);color:#fff;font-weight:600;cursor:pointer;">+ 학부모 계정</button></div></div>'
+          +'<div style="font-size:12px;color:var(--tx3);line-height:1.6;margin-bottom:10px;">학부모는 연결된 자녀의 학습 기록·코멘트·상벌점·성적·단어 Test만 볼 수 있어요. 학생과 선생님의 채팅은 보이지 않아요.</div>'
+          +parentRows+'</div>';
+        return kpis + masterTools + addCard + teacherCard + studentCard + parentCard;
+      });
     });
   });
 }
+
+// ── 학부모 계정: 만들기 / 자녀 연결 ──
+function _parentModalEl(){
+  var el = document.getElementById('modal-parent-acc');
+  if (el) return el;
+  el = document.createElement('div');
+  el.className = 'modal-overlay'; el.id = 'modal-parent-acc';
+  el.innerHTML = '<div class="modal" style="max-width:440px;"><div class="modal-title" id="pacc-title">학부모 계정 만들기</div>'
+    +'<div id="pacc-new">'
+    +'<div class="modal-label">이름</div><input class="modal-input" id="pacc-name" placeholder="예: 김도윤 어머니"/>'
+    +'<div class="modal-label">아이디</div><input class="modal-input" id="pacc-id" placeholder="학부모가 로그인할 아이디" autocomplete="off"/>'
+    +'<div class="modal-label">비밀번호</div><input class="modal-input" id="pacc-pw" placeholder="6자 이상" autocomplete="new-password"/>'
+    +'</div>'
+    +'<div class="modal-label">자녀 <span id="pacc-count" style="color:var(--burg);font-weight:700;"></span></div>'
+    +'<input class="modal-input" id="pacc-search" placeholder="🔍 학생 이름 검색" oninput="_paccFilter(this.value)" autocomplete="off"/>'
+    +'<div id="pacc-list" style="max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:4px;margin-bottom:12px;"></div>'
+    +'<div id="pacc-status" style="font-size:12px;color:var(--tx3);min-height:16px;margin-bottom:6px;"></div>'
+    +'<button class="modal-btn primary" id="pacc-save" onclick="saveParentModal()">계정 만들기</button>'
+    +'<button class="modal-btn cancel" onclick="closeModal(\'modal-parent-acc\')">취소</button></div>';
+  document.body.appendChild(el);
+  return el;
+}
+window._paccFilter = function(v){
+  v = String(v||'').trim().toLowerCase();
+  document.querySelectorAll('#pacc-list [data-kid]').forEach(function(r){ r.style.display = !v || r.getAttribute('data-q').indexOf(v) >= 0 ? 'flex' : 'none'; });
+};
+function _paccCount(){
+  var n = document.querySelectorAll('#pacc-list input:checked').length;
+  var c = document.getElementById('pacc-count'); if (c) c.textContent = n ? n+'명 선택' : '';
+}
+window._paccCount = _paccCount;
+window.openParentModal = function(parentUid){
+  var el = _parentModalEl();
+  var pa = parentUid ? (window._accountParentsRaw||[]).filter(function(x){return x.uid===parentUid;})[0] : null;
+  el.setAttribute('data-uid', pa ? pa.uid : '');
+  document.getElementById('pacc-title').textContent = pa ? (pa.name+' · 자녀 연결') : '학부모 계정 만들기';
+  document.getElementById('pacc-new').style.display = pa ? 'none' : 'block';
+  document.getElementById('pacc-save').textContent = pa ? '저장하기' : '계정 만들기';
+  ['pacc-name','pacc-id','pacc-pw','pacc-search'].forEach(function(id){ document.getElementById(id).value=''; });
+  document.getElementById('pacc-status').textContent = '';
+  var mine = {}; ((pa && pa.children) || []).forEach(function(k){ mine[k]=1; });
+  var studs = (window._accountStudentsRaw||[]).slice().sort(function(a,b){ return (b.uid in mine) - (a.uid in mine) || (a.name||'').localeCompare(b.name||'','ko'); });
+  document.getElementById('pacc-list').innerHTML = studs.map(function(st){
+    return '<label data-kid="'+st.uid+'" data-q="'+escapeHtml(((st.name||'')+' '+(st.username||'')).toLowerCase())+'" style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer;">'
+      +'<input type="checkbox" value="'+st.uid+'" '+(mine[st.uid]?'checked':'')+' onchange="_paccCount()" style="width:18px;height:18px;accent-color:var(--burg);flex:none;"/>'
+      +'<span style="flex:1;min-width:0;font-size:14px;color:var(--tx1);font-weight:600;">'+escapeHtml(st.name||'')+'</span>'
+      +'<span style="font-size:12px;color:var(--tx3);">'+escapeHtml(st.grade||'')+'</span></label>';
+  }).join('') || '<div style="padding:14px;text-align:center;color:var(--tx3);font-size:13px;">학생이 없습니다</div>';
+  _paccCount();
+  openModal('modal-parent-acc');
+};
+function _paccLink(parentUid, before, after){
+  var add = after.filter(function(k){ return before.indexOf(k) < 0; });
+  var rem = before.filter(function(k){ return after.indexOf(k) < 0; });
+  return Promise.all(
+    add.map(function(k){ return updateDoc(doc(db,'users',k),{parents:arrayUnion(parentUid)}); })
+    .concat(rem.map(function(k){ return updateDoc(doc(db,'users',k),{parents:arrayRemove(parentUid)}).catch(function(){}); }))
+  );
+}
+window.saveParentModal = function(){
+  var el = _parentModalEl();
+  var uidEdit = el.getAttribute('data-uid');
+  var kids = Array.prototype.map.call(document.querySelectorAll('#pacc-list input:checked'), function(i){ return i.value; });
+  var st = document.getElementById('pacc-status');
+  var btn = document.getElementById('pacc-save');
+  if (!kids.length) { st.style.color='var(--red)'; st.textContent='자녀를 한 명 이상 선택해 주세요.'; return; }
+  function done(msg){ btn.disabled=false; closeModal('modal-parent-acc'); alert(msg); invalidateTeacherTabCache(6); renderTeacher(6); }
+  function fail(e){ btn.disabled=false; st.style.color='var(--red)'; st.textContent='실패: '+(e&&e.message||e); }
+  btn.disabled = true; st.style.color='var(--tx3)'; st.textContent='저장하는 중…';
+  if (uidEdit) {
+    var pa = (window._accountParentsRaw||[]).filter(function(x){return x.uid===uidEdit;})[0] || {};
+    var before = pa.children || [];
+    updateDoc(doc(db,'users',uidEdit),{children:kids}).then(function(){ return _paccLink(uidEdit, before, kids); })
+      .then(function(){ done('자녀 연결을 저장했어요.'); }).catch(fail);
+    return;
+  }
+  var name = document.getElementById('pacc-name').value.trim();
+  var username = document.getElementById('pacc-id').value.trim();
+  var pw = document.getElementById('pacc-pw').value.trim();
+  if (!name || !username || !pw) { btn.disabled=false; st.style.color='var(--red)'; st.textContent='이름·아이디·비밀번호를 모두 입력해 주세요.'; return; }
+  if (pw.length < 6) { btn.disabled=false; st.style.color='var(--red)'; st.textContent='비밀번호는 6자 이상이어야 해요.'; return; }
+  getDocs(query(collection(db,'users'),where('username','==',username))).then(function(snap){
+    if (!snap.empty) throw new Error('이미 쓰고 있는 아이디예요.');
+    return import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js");
+  }).then(function(m){
+    var email = username+'_'+Date.now()+'@mono-planner.app';
+    var secondApp = initializeApp(firebaseConfig,'second-'+Date.now());
+    var secondAuth = m.getAuth(secondApp);
+    return m.createUserWithEmailAndPassword(secondAuth,email,pw).then(function(cred){
+      var puid = cred.user.uid;
+      return setDoc(doc(db,'users',puid),{name:name,username:username,email:email,role:'parent',branch:getBranch(),children:kids,createdBy:currentUser.uid,createdAt:serverTimestamp()})
+        .then(function(){ return _paccLink(puid, [], kids); })
+        .then(function(){ m.signOut(secondAuth).catch(function(){}); });
+    });
+  }).then(function(){ done(name+' 계정을 만들었어요.\n아이디: '+username+'\n비밀번호: '+pw+'\n로그인 화면에서 [학부모]를 눌러 들어가면 됩니다.'); }).catch(fail);
+};
+window.deleteParentAccount = function(uid){
+  var pa = (window._accountParentsRaw||[]).filter(function(x){return x.uid===uid;})[0];
+  if (!pa) return;
+  if (!confirm(pa.name+' 학부모 계정을 삭제할까요?\n자녀 연결도 함께 풀립니다.')) return;
+  _paccLink(uid, pa.children||[], []).then(function(){ return deleteDoc(doc(db,'users',uid)); })
+    .then(function(){ alert('삭제했어요.'); invalidateTeacherTabCache(6); renderTeacher(6); })
+    .catch(function(e){ alert('삭제 실패: '+e.message); });
+};
 
 
 window.openResetPasswordModal=function(uid,name){
@@ -16446,12 +16585,17 @@ function tcmRenderThread(){
   ev.forEach(function(e){
     var d=new Date(e.at), day=(d.getMonth()+1)+'월 '+d.getDate()+'일';
     if (day!==lastDay){ h+='<div class="tcm-day">'+day+'</div>'; lastDay=day; }
-    if (e.k==='t'){ var c=e.c; h+='<div class="tcm-bt"><div>'+hv2E(c.content||'')+'<div class="tcm-bm">'+hv2E(c.teacherName||'')+' · '+hv2E(hv2When(c.createdAt))+' · '+(c.ackAt?'<span class="ok">'+hv2Ico('check',10,'#2F7A4C',3)+' 확인함 '+hv2E(hv2When(c.ackAt))+'</span>':'<span class="wait">아직 확인 전</span>')+'</div></div></div>'; }
+    if (e.k==='t'){ var c=e.c; h+='<div class="tcm-bt"><div>'+hv2E(c.content||'')+'<div class="tcm-bm">'+hv2E(c.teacherName||'')+' · '+hv2E(hv2When(c.createdAt))+' · '+(c.ackAt?'<span class="ok">'+hv2Ico('check',10,'#2F7A4C',3)+' 확인함 '+hv2E(hv2When(c.ackAt))+'</span>':'<span class="wait">아직 확인 전</span>')+' · <button type="button" class="tcm-pv'+(c.parentVisible===false?' off':'')+'" onclick="tcmTogglePV(\''+c.id+'\')" title="학부모 화면에 이 코멘트를 보일지 정해요">'+(c.parentVisible===false?'학부모 비공개':'학부모 공개')+'</button></div></div></div>'; }
     else if (e.k==='s'){ h+='<div class="tcm-bs">'+tcmAv(s.name,true,32)+'<div class="tcm-bb">'+hv2E(e.r.text)+'<small>'+hv2E(s.name)+' · '+hv2E(hv2When(e.at))+'</small></div></div>'; }
   });
   if (!L.length) h='<div class="hv2-muted" style="margin:auto">아직 코멘트가 없어요. 아래에 첫 코멘트를 적어 보내 주세요.</div>';
   tb.innerHTML=h; tb.scrollTop=tb.scrollHeight;
 }
+window.tcmTogglePV=function(id){
+  var L=[]; Object.keys(TCM.byUid).forEach(function(k){ L=L.concat(TCM.byUid[k]); });
+  var c=L.filter(function(x){return x.id===id;})[0]; if(!c) return;
+  updateDoc(doc(db,'comments',id),{parentVisible:c.parentVisible===false}).catch(function(e){ alert('바꾸지 못했어요: '+e.message); });
+};
 function tcmSend(){
   var ta=document.getElementById('tcm-in'); if(!ta) return;
   var v=ta.value.trim(), s=TCM.students.find(function(x){return x.uid===TCM.sel;});
