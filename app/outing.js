@@ -285,6 +285,7 @@
       '.og-alert .ic{width:40px;height:40px;border-radius:12px;background:rgba(185,28,28,.1);color:var(--red);display:flex;align-items:center;justify-content:center;flex:none}',
       '.og-alert .t{flex:1;min-width:200px}.og-alert .t b{font-size:15px}.og-alert .t div{font-size:12.5px;color:var(--tx2);margin-top:2px}',
       '.og-alert .b{display:flex;gap:6px;flex-wrap:wrap}.og-alert .og-btn{height:34px;font-size:12.5px;padding:0 12px}',
+      '.og-alert .pen[hidden]{display:none}',
       '.og-alert .pen{display:flex;gap:6px;align-items:center;flex-basis:100%;flex-wrap:wrap;padding-top:4px}.og-alert .pen .og-in{width:auto;height:34px;font-size:13px}',
       '.og-float{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:540;display:flex;align-items:center;gap:10px;background:var(--burg);color:#fff;padding:8px 8px 8px 14px;border-radius:16px;box-shadow:0 12px 26px -12px rgba(106,22,22,.8);width:max-content;max-width:calc(100% - 24px);font-size:13px}',
       '.og-float.late{background:var(--red)}',
@@ -603,11 +604,12 @@
         + keys.map(function (u) {
           var R = rows[u];
           return '<div class="og-tl-row"><div class="og-tl-who"><span class="og-av' + (R.list.some(function (o) { return toM(o.outS) <= now && now < toM(o.outE); }) ? '' : ' mu') + '">' + esc(R.name.slice(0, 1)) + '</span><span style="min-width:0"><b>' + esc(R.name) + '</b><small>' + esc(gradeShort(R.grade)) + '</small></span></div>'
-            + '<div class="og-tl-track" style="background-size:' + (100 / hours.length) + '% 100%">' + R.list.map(function (o) {
+            + (function () { var lanes = []; R.list.forEach(function (o) { var a0 = toM(o.outS); for (var l = 0; l < lanes.length; l++) if (lanes[l] <= a0) break; lanes[l] = toM(o.outE); o._lane = l; }); R.nl = Math.max(1, lanes.length); return ''; })()
+            + '<div class="og-tl-track" style="background-size:' + (100 / hours.length) + '% 100%;height:' + (R.nl * 32 + 16) + 'px">' + R.list.map(function (o) {
               var a = toM(o.outS), b = toM(o.outE), st2 = stOf(o), rec = outRec(O.outs, o);
               var cls = st2 === 'back' || st2 === 'lateBack' ? 'back' : st2 === 'late' ? 'late' : st2 === 'out' || st2 === 'due' ? 'now' : a - now <= 30 ? 'soon' : '';
               var lbl = cls === 'back' ? o.r.academy + ' · ' + fromM(retMin(rec)) + ' 복귀' : cls === 'late' ? '미복귀 · ' + o.outE + ' 예정' : cls === 'now' ? o.r.academy + ' · ' + o.outE + ' 복귀' : cls === 'soon' ? o.outS + ' 출발 · ' + o.r.academy : o.r.academy + ' ' + o.outS + '–' + o.outE;
-              return '<button type="button" class="og-bar ' + cls + '" data-occ="' + o.r.id + '" style="left:' + pct(a) + ';width:calc(' + pct(b) + ' - ' + pct(a) + ')" title="' + esc(o.r.academy + ' ' + o.outS + '–' + o.outE) + '">' + esc(lbl) + '</button>';
+              return '<button type="button" class="og-bar ' + cls + '" data-occ="' + o.r.id + '" style="top:' + (8 + o._lane * 32) + 'px;left:' + pct(a) + ';width:calc(' + pct(b) + ' - ' + pct(a) + ')" title="' + esc(o.r.academy + ' ' + o.outS + '–' + o.outE) + '">' + esc(lbl) + '</button>';
             }).join('') + '</div></div>';
         }).join('')
         + (now >= lo && now <= hi ? '<div class="og-now" style="left:calc(110px + (100% - 110px) * ' + ((now - lo) / span).toFixed(4) + ')"><i>지금 ' + fromM(now) + '</i></div>' : '')
