@@ -63,7 +63,7 @@
       '.pa-kid i{width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#D4A04A,#B8841A);color:#fff;font-style:normal;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}',
       '.pa-ibtn{width:34px;height:34px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--tx2);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}',
       '.pa-ibtn.spin svg{animation:paspin .9s linear infinite}@keyframes paspin{to{transform:rotate(360deg)}}',
-      '.pa-col{display:flex;flex-direction:column;gap:12px}',
+      '.pa-col{display:flex;flex-direction:column;gap:12px;padding-top:4px}',
       '.pa-hello{display:flex;flex-direction:column;gap:3px;padding:4px 2px 2px}',
       '.pa-hello span{font-size:12.5px;color:var(--tx3)}',
       '.pa-hello b{font-size:20px;line-height:1.4;color:var(--tx1);text-wrap:balance}',

@@ -43,6 +43,8 @@
   function sameTimes(r) { var s = r.slots || []; return s.every(function (x) { return x.s === s[0].s && x.e === s[0].e && x.outS === s[0].outS && x.outE === s[0].outE; }); }
   function classTxt(r) { var s = r.slots || []; if (!s.length) return ''; if (sameTimes(r)) return s[0].s + '–' + s[0].e; return s.map(function (x) { return DOW[x.dow] + ' ' + x.s + '–' + x.e; }).join(', '); }
   function outTxt(r) { var s = r.slots || []; if (!s.length || !s[0].outS) return ''; if (sameTimes(r)) return s[0].outS + '–' + s[0].outE; return s.map(function (x) { return DOW[x.dow] + ' ' + x.outS + '–' + x.outE; }).join(', '); }
+  function tName(n) { n = String(n || '선생님'); return /님$/.test(n) ? n : n + ' 선생님'; }
+  function dc(r) { return (r.kind === 'once' || sameTimes(r) ? daysTxt(r) + ' ' : '') + classTxt(r); }
   function tag(st) { var t = ST[st] || [st, 'mu']; return '<span class="og-tag ' + t[1] + '">' + t[0] + '</span>'; }
   function blocks() { var bl = (window.MPC && window.MPC.TT_DEFAULT) || []; try { var b2 = F().ttBlocks && F().ttBlocks(); if (b2 && b2.length) bl = b2; } catch (e) { } return bl; }
   function missedClasses(outS, outE) {
@@ -194,7 +196,7 @@
       '.og-days{display:flex;gap:6px;flex-wrap:wrap}',
       '.og-day{width:38px;height:38px;border-radius:10px;border:1px solid var(--border);background:var(--surface);font:inherit;font-size:13.5px;font-weight:700;color:var(--tx2);cursor:pointer}',
       '.og-day.on{background:var(--burg);border-color:var(--burg);color:#fff}',
-      '.og-day.sm{width:26px;height:26px;border-radius:7px;font-size:11.5px;cursor:default}',
+      '.og-day.sm{width:26px;height:26px;border-radius:7px;font-size:11.5px;cursor:default;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}',
       '.og-day.sm.off{background:var(--surface3);border-color:transparent;color:var(--tx4)}',
       '.og-err{font-size:12.5px;color:var(--red);min-height:16px}',
       '.og-hist{font-size:12px;color:var(--tx3);line-height:1.7}',
@@ -257,7 +259,7 @@
     var title = r ? '고쳐서 다시 신청' : (asStaff ? (opts.studentName + ' · 대신 등록') : '학원·외출 신청');
     var html = '<div class="og-mh"><div><b>' + esc(title) + '</b><small>' + (asStaff ? '선생님이 등록하면 바로 승인돼요' : '선생님이 확인하고 외출 시간을 정해 줘요') + '</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
       + '<div class="og-mb">'
-      + (r && r.reject ? '<div class="og-rej"><div class="t"><b>' + esc(r.reject.byName || '선생님') + ':</b> ' + esc(r.reject.reason) + '</div></div>' : '')
+      + (r && r.reject ? '<div class="og-rej"><div class="t"><b>' + esc(r.reject.by === 'parent' ? (r.reject.byName || '학부모님') : tName(r.reject.byName)) + ':</b> ' + esc(r.reject.reason) + '</div></div>' : '')
       + '<div><span class="og-lab">종류</span><div class="og-seg" id="ogf-kind" style="width:max-content"><button type="button" data-k="regular">정기 학원</button><button type="button" data-k="once">하루 외출</button></div></div>'
       + '<div class="og-row"><div><label class="og-lab" for="ogf-ac" id="ogf-acl">학원 이름</label><input class="og-in" id="ogf-ac" maxlength="40" value="' + esc(r ? r.academy : '') + '" placeholder="예: 탑클래스학원" style="font-weight:500;font-size:14px"></div>'
       + '<div><label class="og-lab" for="ogf-sb" id="ogf-sbl">과목·내용</label><input class="og-in" id="ogf-sb" maxlength="40" value="' + esc(r ? r.subject : '') + '" placeholder="예: 수학 미적분 선행" style="font-weight:500;font-size:14px"></div></div>'
@@ -401,7 +403,7 @@
       + '<div class="og-mb">'
       + '<div class="og-grid"><div class="og-f"><span>' + (r.kind === 'once' ? '장소' : '학원') + '</span><b>' + esc(r.academy) + '</b></div>'
       + (r.subject ? '<div class="og-f"><span>' + (r.kind === 'once' ? '내용' : '과목') + '</span><b>' + esc(r.subject) + '</b></div>' : '')
-      + '<div class="og-f"><span>' + (r.kind === 'once' ? '날짜 · 시간' : '요일 · 수업') + '</span><b>' + esc(daysTxt(r)) + ' ' + esc(classTxt(r)) + '</b></div>'
+      + '<div class="og-f"><span>' + (r.kind === 'once' ? '날짜 · 시간' : '요일 · 수업') + '</span><b>' + esc(dc(r)) + '</b></div>'
       + (r.kind === 'regular' ? '<div class="og-f"><span>기간</span><b>' + md(r.startDate) + ' ~ ' + (r.endDate ? md(r.endDate) : '종료일 없음') + '</b></div>' : '') + '</div>'
       + '<div class="og-box"><span>사유</span>' + esc(r.reason) + '</div>'
       + (r.prevReject ? '<div class="og-rej"><div class="t"><b>지난 반려 (' + esc(r.prevReject.byName || '') + '):</b> ' + esc(r.prevReject.reason) + '</div></div>' : '')
@@ -543,7 +545,7 @@
     }
     tl += '</div>';
     var side = '<div class="og-card"><h3>승인 대기 <span class="og-tag no">' + pend.length + '건</span></h3>' + (pend.length ? pend.map(function (r) {
-      return '<div class="og-req"><span class="og-av' + (r.status === 'parent' ? ' mu' : '') + '">' + esc((r.studentName || '?').slice(0, 1)) + '</span><div class="t"><b>' + esc(r.studentName) + '</b><div>' + KIND[r.kind] + ' · ' + esc(r.academy) + '</div><div>' + esc(daysTxt(r)) + ' ' + esc(classTxt(r)) + '</div>'
+      return '<div class="og-req"><span class="og-av' + (r.status === 'parent' ? ' mu' : '') + '">' + esc((r.studentName || '?').slice(0, 1)) + '</span><div class="t"><b>' + esc(r.studentName) + '</b><div>' + KIND[r.kind] + ' · ' + esc(r.academy) + '</div><div>' + esc(dc(r)) + '</div>'
         + '<small>' + (r.by && r.by.role === 'parent' ? '학부모 신청' : r.status === 'parent' ? '학생 신청 · 학부모 확인 대기' : r.parentOk ? '학생 신청 · 학부모 확인 완료' : '학생 신청') + ' · ' + ago(r.createdAt) + '</small></div>'
         + '<button class="og-btn ' + (r.status === 'parent' ? '' : 'pri') + '" data-rev="' + r.id + '" style="height:34px;padding:0 12px">검토</button></div>';
     }).join('') : '<div class="og-empty" style="padding:16px 4px">대기 중인 신청이 없어요</div>') + '</div>';
@@ -747,7 +749,7 @@
           + (r.kind === 'regular' ? '<div class="og-days">' + ORDER.map(function (d) { return '<span class="og-day sm' + (ds.indexOf(d) >= 0 ? ' on' : ' off') + '">' + DOW[d] + '</span>'; }).join('') + '</div>' : '<div class="sub">' + esc(mdDow(r.date)) + '</div>')
           + '<div class="tm"><div><span>' + (r.kind === 'once' ? '신청 시간' : '수업') + '</span><b>' + esc(classTxt(r)) + '</b></div>' + (r.status === 'approved' ? '<div class="o"><span>외출</span><b>' + esc(outTxt(r)) + '</b></div>' : '') + '</div>'
           + (r.kind === 'regular' ? '<div class="sub">' + md(r.startDate) + ' ~ ' + (r.endDate ? md(r.endDate) : '') + '</div>' : '')
-          + (rej ? '<div class="og-rej"><div class="t"><b>' + esc(r.reject.byName || '선생님') + (r.reject.by === 'parent' ? '' : ' 선생님') + ':</b> ' + esc(r.reject.reason) + (canRe ? '' : '<br><span style="color:var(--red)">같은 내용으로는 다시 신청할 수 없어요. 선생님과 상담해 주세요.</span>') + '</div>' + (canRe ? '<button class="og-btn pri" data-re="' + r.id + '" style="height:36px;font-size:12.5px">고쳐서 다시 신청</button>' : '') + '</div>' : '')
+          + (rej ? '<div class="og-rej"><div class="t"><b>' + esc(r.reject.by === 'parent' ? (r.reject.byName || '학부모님') : tName(r.reject.byName)) + ':</b> ' + esc(r.reject.reason) + (canRe ? '' : '<br><span style="color:var(--red)">같은 내용으로는 다시 신청할 수 없어요. 선생님과 상담해 주세요.</span>') + '</div>' + (canRe ? '<button class="og-btn pri" data-re="' + r.id + '" style="height:36px;font-size:12.5px">고쳐서 다시 신청</button>' : '') + '</div>' : '')
           + (r.status === 'parent' || r.status === 'pending' ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="sub">' + (r.status === 'parent' ? '학부모님이 확인하면 선생님께 넘어가요' : '선생님이 확인하고 있어요') + '</span><button class="og-btn" data-cancel="' + r.id + '" style="height:32px;font-size:12px">신청 취소</button></div>' : '')
           + '</div>';
       }).join('');
