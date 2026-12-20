@@ -18,7 +18,7 @@
     rejected: ['반려', 'no'], cancelled: ['취소', 'mu'], ended: ['종료', 'mu']
   };
   var KIND = { regular: '정기 학원', once: '하루 외출' };
-  var O = { reqs: [], unsub: null, tab: 'today', week: 0, q: '', grade: 'all', sel: null, students: [], mine: [], myUnsub: null, stab: 'today', tick: null };
+  var O = { outs: {}, outUnsub: null, myOuts: {}, myOutUnsub: null, reqs: [], unsub: null, tab: 'today', week: 0, q: '', grade: 'all', sel: null, students: [], mine: [], myUnsub: null, stab: 'today', tick: null };
   window.MP_OUT = O;
 
   /* ---------- 공통 ---------- */
@@ -78,6 +78,54 @@
     setTimeout(function () { t.classList.add('on'); }, 10); setTimeout(function () { t.classList.remove('on'); setTimeout(function () { t.remove(); }, 300); }, 2600);
   }
 
+  /* ---------- 실제 외출 기록 (outings/{신청서id}_{날짜}) ---------- */
+  function outKey(reqId, ds) { return reqId + '_' + ds; }
+  function outRec(map, o, ds) { return map[outKey(o.r.id, ds || today())] || null; }
+  function retMin(rec) { if (!rec || !rec.returnedAt) return null; var d = new Date(rec.returnedAt + (9 * 60 + new Date().getTimezoneOffset()) * 60000); return d.getHours() * 60 + d.getMinutes(); }
+  /* 지금 상태: before · out · back · late(복귀 시각 +15분 지남, 복귀 안 함) · lateBack(늦게 복귀) */
+  function occState(o, rec) {
+    var now = nowM(), a = toM(o.outS), b = toM(o.outE), rm = retMin(rec);
+    if (rm != null) return rm > b + 15 ? 'lateBack' : 'back';
+    if (now < a) return 'before';
+    if (now < b + 15) return now < b ? 'out' : 'due';
+    return 'late';
+  }
+  function markReturn(o, by) {
+    var f = F(), p = me().profile || {}, ds = today();
+    var base = { reqId: o.r.id, date: ds, studentUid: o.r.studentUid, studentName: o.r.studentName || '', branch: o.r.branch || '', academy: o.r.academy || '', kind: o.r.kind, outS: o.outS, outE: o.outE };
+    var data = by === 'student' ? { returnedAt: Date.now(), returnedBy: 'student', returnedByName: p.name || '' } : Object.assign(base, { returnedAt: Date.now(), returnedBy: 'teacher', returnedByName: p.name || '' });
+    var ref = f.doc(f.db, 'outings', outKey(o.r.id, ds));
+    if (by !== 'student') return f.setDoc(ref, data, { merge: true });
+    return f.getDoc(ref).then(function (d) { return d.exists() ? f.updateDoc(ref, data) : f.setDoc(ref, Object.assign(base, data)); });
+  }
+  function listenOuts() {
+    if (O.outUnsub) return;
+    var f = F(), br = me().branch, ds = today();
+    O.outDay = ds;
+    O.outUnsub = f.onSnapshot(f.query(f.collection(f.db, 'outings'), f.where('date', '==', ds)), function (s) {
+      O.outs = {}; s.docs.forEach(function (d) { var x = d.data(); if (!x.branch || x.branch === br) O.outs[d.id] = Object.assign({ id: d.id }, x); });
+      if (document.getElementById('og-teacher') && !document.getElementById('og-ov')) drawTeacher();
+      decorateCards();
+    }, function () { });
+  }
+  /* 학생현황 카드에 '외출 중 · 18:20 복귀' */
+  function decorateCards() {
+    if (!isStaff()) return;
+    var occ = occsOn(O.reqs, today()), by = {};
+    occ.forEach(function (o) { var st = occState(o, outRec(O.outs, o)); if (st === 'out' || st === 'due' || st === 'late') by[o.r.studentUid] = { st: st, o: o }; });
+    document.querySelectorAll('.s-card').forEach(function (c) {
+      var m = (c.innerHTML.match(/goToStudentComment\(&#39;|goToStudentComment\('([^'&]+)'/) || []);
+      var uid = m[1]; if (!uid) { var b = c.querySelector('[onclick*="goToStudentComment"]'); if (b) { var mm = b.getAttribute('onclick').match(/goToStudentComment\('([^']+)'/); uid = mm && mm[1]; } }
+      var old = c.querySelector('.og-cbadge'); if (old) old.remove();
+      var x = uid && by[uid]; if (!x) return;
+      var box = c.querySelector('.s-card-badges'); if (!box) return;
+      var sp = document.createElement('span'); sp.className = 'badge og-cbadge';
+      sp.style.cssText = x.st === 'late' ? 'background:var(--red);color:#fff' : 'background:var(--burg);color:#fff';
+      sp.textContent = x.st === 'late' ? '미복귀 · ' + x.o.outE : '외출 중 · ' + x.o.outE + ' 복귀';
+      box.insertBefore(sp, box.firstChild);
+    });
+  }
+
   /* ---------- 아이콘 ---------- */
   var IC = {
     door: '<path d="M13 4h5a1 1 0 0 1 1 1v15M13 4 6 6v14l7 1zM10 12.5v.01"/>',
@@ -91,7 +139,10 @@
     chevL: '<path d="m15 18-6-6 6-6"/>', chevR: '<path d="m9 6 6 6-6 6"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
-    clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>'
+    clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+    print: '<path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z"/>',
+    home: '<path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/>',
+    alert: '<path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17.2v.01"/>'
   };
   function ico(n, s, w) { return '<svg width="' + (s || 18) + '" height="' + (s || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 1.9) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[n] + '</svg>'; }
   window.MP_OUT_ICON = ico;
@@ -227,6 +278,19 @@
       '.og-sc .top{display:flex;align-items:flex-start;gap:8px}.og-sc .top b{font-size:16px;flex:1;min-width:0}.og-sc .sub{font-size:12.5px;color:var(--tx3)}',
       '.og-sc .tm{display:flex;gap:22px}.og-sc .tm span{display:block;font-size:11px;color:var(--tx3)}.og-sc .tm b{font-size:14.5px;font-variant-numeric:tabular-nums}.og-sc .tm .o b{color:var(--burg)}',
       '.og-fab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));width:min(528px,calc(100% - 32px));height:52px;border:none;border-radius:16px;background:var(--burg);color:#fff;font:inherit;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;box-shadow:0 12px 26px -12px rgba(106,22,22,.8);z-index:560}',
+      '.og-bar.back{background:rgba(27,107,58,.1);border-color:rgba(27,107,58,.35);color:var(--green)}',
+      '.og-bar.late{background:var(--red);border-color:var(--red);color:#fff}',
+      '.og-kpi.red b{color:var(--red)}',
+      '.og-alert{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:var(--surface);border-radius:16px;padding:14px 16px;box-shadow:0 0 0 1.5px rgba(185,28,28,.45),0 10px 24px -16px rgba(185,28,28,.6)}',
+      '.og-alert .ic{width:40px;height:40px;border-radius:12px;background:rgba(185,28,28,.1);color:var(--red);display:flex;align-items:center;justify-content:center;flex:none}',
+      '.og-alert .t{flex:1;min-width:200px}.og-alert .t b{font-size:15px}.og-alert .t div{font-size:12.5px;color:var(--tx2);margin-top:2px}',
+      '.og-alert .b{display:flex;gap:6px;flex-wrap:wrap}.og-alert .og-btn{height:34px;font-size:12.5px;padding:0 12px}',
+      '.og-alert .pen{display:flex;gap:6px;align-items:center;flex-basis:100%;flex-wrap:wrap;padding-top:4px}.og-alert .pen .og-in{width:auto;height:34px;font-size:13px}',
+      '.og-float{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:540;display:flex;align-items:center;gap:10px;background:var(--burg);color:#fff;padding:8px 8px 8px 14px;border-radius:16px;box-shadow:0 12px 26px -12px rgba(106,22,22,.8);width:max-content;max-width:calc(100% - 24px);font-size:13px}',
+      '.og-float.late{background:var(--red)}',
+      '.og-float b{font-weight:700}.og-float button{height:34px;padding:0 12px;border:none;border-radius:11px;background:#fff;color:var(--burg);font:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}',
+      '.og-float .x{background:transparent;color:rgba(255,255,255,.8);padding:0 6px}',
+      '.og-vrow .hv2-ck-idle{background:var(--burg-l);color:var(--burg);border-color:transparent}',
       '@media (max-width:1100px){.og-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.og-main{grid-template-columns:1fr}}',
       '@media (max-width:560px){.og-head h2{font-size:22px}.og-ov{padding:0;align-items:flex-end}.og-modal{border-radius:18px 18px 0 0;max-height:94dvh}.og-slot{grid-template-columns:60px 1fr 1fr}}'
     ].join('\n');
@@ -482,13 +546,14 @@
     var f = F();
     O.unsub = f.onSnapshot(f.query(f.collection(f.db, 'outingRequests'), f.where('branch', '==', me().branch)), function (s) {
       O.reqs = s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
-      badge();
-      var host = document.getElementById('og-teacher'); if (host) drawTeacher();
+      badge(); decorateCards();
+      var host = document.getElementById('og-teacher'); if (host && !document.getElementById('og-ov')) drawTeacher();
     }, function (e) { console.warn('[외출] 불러오기 실패', e); });
   }
+  function listenOutsFresh() { if (O.outUnsub && O.outDay !== today()) { O.outUnsub(); O.outUnsub = null; } listenOuts(); }
   function teacherMount(host) {
     css(); host.innerHTML = '<div id="og-teacher" class="og"><div class="og-empty">불러오는 중…</div></div>';
-    listen();
+    listen(); listenOutsFresh();
     F().loadStudents().then(function (st) { O.students = st || []; drawTeacher(); }).catch(function () { drawTeacher(); });
     if (O.tick) clearInterval(O.tick);
     O.tick = setInterval(function () { if (!document.getElementById('og-teacher')) { clearInterval(O.tick); O.tick = null; return; } if (O.tab === 'today' && !document.getElementById('og-ov')) drawTeacher(); }, 60000);
@@ -499,7 +564,7 @@
     var el = document.getElementById('og-teacher'); if (!el) return;
     var k = kst(), td = today(), pc = pendingCount();
     var head = '<div class="og-head"><div><div class="og-eyebrow">학원 · 외출</div><h2>외출 관리</h2><div class="sub">' + (k.getMonth() + 1) + '월 ' + k.getDate() + '일 ' + DOW[k.getDay()] + '요일 · 지금 ' + fromM(nowM()) + '</div></div>'
-      + '<div class="act"><button class="og-btn" data-og="new">' + ico('plus', 16) + '대신 등록</button></div></div>'
+      + '<div class="act"><button class="og-btn" data-og="print">' + ico('print', 16) + '외출표 인쇄</button><button class="og-btn" data-og="new">' + ico('plus', 16) + '대신 등록</button></div></div>'
       + '<div class="og-seg" role="tablist" style="align-self:flex-start;max-width:100%">'
       + [['today', '오늘'], ['week', '학생별 학원 시간표'], ['log', '신청 기록']].map(function (t) { return '<button type="button" role="tab" aria-selected="' + (O.tab === t[0]) + '" class="' + (O.tab === t[0] ? 'on' : '') + '" data-tab="' + t[0] + '">' + t[1] + (t[0] === 'today' && pc ? ' <span class="og-badge">' + pc + '</span>' : '') + '</button>'; }).join('') + '</div>';
     var body = O.tab === 'week' ? vWeek() : O.tab === 'log' ? vLog() : vToday();
@@ -514,10 +579,14 @@
     var left = occ.filter(function (o) { return toM(o.outS) > now; });
     var pend = O.reqs.filter(function (r) { return r.status === 'pending' || r.status === 'parent'; }).sort(function (a, b) { return (a.status === 'parent') - (b.status === 'parent') || ms(a.createdAt) - ms(b.createdAt); });
     function names(a) { return a.length ? a.slice(0, 3).map(function (o) { return o.r.studentName; }).join(' · ') + (a.length > 3 ? ' 외 ' + (a.length - 3) + '명' : '') : '없음'; }
-    var h = '<div class="og-kpis">'
+    var stOf = function (o) { return occState(o, outRec(O.outs, o)); };
+    out = occ.filter(function (o) { var s2 = stOf(o); return s2 === 'out' || s2 === 'due'; });
+    var late = occ.filter(function (o) { return stOf(o) === 'late'; });
+    var alerts = occ.filter(function (o) { var s2 = stOf(o), rec = outRec(O.outs, o); return (s2 === 'late' || s2 === 'lateBack') && !(rec && rec.lateDecision); });
+    var h = alerts.map(alertCard).join('') + '<div class="og-kpis">'
       + '<div class="og-card og-kpi burg"><span>지금 외출 중</span><b>' + out.length + '<small>명</small></b><em>' + esc(names(out)) + '</em></div>'
       + '<div class="og-card og-kpi gold"><span>30분 안에 나감</span><b>' + soon.length + '<small>명</small></b><em>' + esc(soon.length ? soon.map(function (o) { return o.r.studentName + ' ' + o.outS; }).join(' · ') : '없음') + '</em></div>'
-      + '<div class="og-card og-kpi"><span>오늘 외출</span><b>' + occ.length + '<small>건</small></b><em>남은 외출 ' + left.length + '건</em></div>'
+      + '<div class="og-card og-kpi' + (late.length ? ' red' : '') + '"><span>복귀 늦음</span><b>' + late.length + '<small>명</small></b><em>' + esc(late.length ? names(late) : '오늘 외출 ' + occ.length + '건 · 남은 외출 ' + left.length + '건') + '</em></div>'
       + '<div class="og-card og-kpi' + (pend.length ? ' burg' : '') + '"><span>승인 대기</span><b>' + pend.filter(function (r) { return r.status === 'pending'; }).length + '<small>건</small></b><em>학부모 확인 대기 ' + pend.filter(function (r) { return r.status === 'parent'; }).length + '건</em></div></div>';
     // 타임라인
     var lo = 13 * 60, hi = 23 * 60;
@@ -527,7 +596,7 @@
     var rows = {}; occ.forEach(function (o) { (rows[o.r.studentUid] = rows[o.r.studentUid] || { name: o.r.studentName, grade: o.r.studentGrade, list: [] }).list.push(o); });
     var keys = Object.keys(rows).sort(function (a, b) { return toM(rows[a].list[0].outS) - toM(rows[b].list[0].outS); });
     var pct = function (m) { return ((m - lo) / span * 100).toFixed(2) + '%'; };
-    var tl = '<div class="og-card og-tl"><h3>오늘 외출<span class="r og-legend"><span><i style="background:var(--burg);border-color:var(--burg)"></i>외출 중</span><span><i style="background:#FBEFD9;border-color:#C9862A"></i>30분 안</span><span><i></i>예정</span><span><i style="background:var(--surface3);border-color:transparent"></i>지남</span></span></h3>';
+    var tl = '<div class="og-card og-tl"><h3>오늘 외출 ' + occ.length + '건<span class="r og-legend"><span><i style="background:var(--burg);border-color:var(--burg)"></i>외출 중</span><span><i style="background:#FBEFD9;border-color:#C9862A"></i>30분 안</span><span><i></i>예정</span><span><i style="background:rgba(27,107,58,.1);border-color:rgba(27,107,58,.35)"></i>복귀</span><span><i style="background:var(--red);border-color:var(--red)"></i>미복귀</span></span></h3>';
     if (!keys.length) tl += '<div class="og-empty">오늘은 승인된 외출이 없어요</div>';
     else {
       tl += '<div class="og-tl-in"><div class="og-tl-axis" style="grid-template-columns:repeat(' + hours.length + ',1fr)">' + hours.map(function (x) { return '<span>' + fromM(x) + '</span>'; }).join('') + '</div>'
@@ -535,9 +604,10 @@
           var R = rows[u];
           return '<div class="og-tl-row"><div class="og-tl-who"><span class="og-av' + (R.list.some(function (o) { return toM(o.outS) <= now && now < toM(o.outE); }) ? '' : ' mu') + '">' + esc(R.name.slice(0, 1)) + '</span><span style="min-width:0"><b>' + esc(R.name) + '</b><small>' + esc(gradeShort(R.grade)) + '</small></span></div>'
             + '<div class="og-tl-track" style="background-size:' + (100 / hours.length) + '% 100%">' + R.list.map(function (o) {
-              var a = toM(o.outS), b = toM(o.outE), cls = now >= b ? 'past' : now >= a ? 'now' : a - now <= 30 ? 'soon' : '';
-              var lbl = cls === 'now' ? o.r.academy + ' · ' + o.outE + ' 복귀' : cls === 'soon' ? o.outS + ' 출발 · ' + o.r.academy : o.r.academy + ' ' + o.outS + '–' + o.outE;
-              return '<button type="button" class="og-bar ' + cls + '" data-rev="' + o.r.id + '" style="left:' + pct(a) + ';width:calc(' + pct(b) + ' - ' + pct(a) + ')" title="' + esc(o.r.academy + ' ' + o.outS + '–' + o.outE) + '">' + esc(lbl) + '</button>';
+              var a = toM(o.outS), b = toM(o.outE), st2 = stOf(o), rec = outRec(O.outs, o);
+              var cls = st2 === 'back' || st2 === 'lateBack' ? 'back' : st2 === 'late' ? 'late' : st2 === 'out' || st2 === 'due' ? 'now' : a - now <= 30 ? 'soon' : '';
+              var lbl = cls === 'back' ? o.r.academy + ' · ' + fromM(retMin(rec)) + ' 복귀' : cls === 'late' ? '미복귀 · ' + o.outE + ' 예정' : cls === 'now' ? o.r.academy + ' · ' + o.outE + ' 복귀' : cls === 'soon' ? o.outS + ' 출발 · ' + o.r.academy : o.r.academy + ' ' + o.outS + '–' + o.outE;
+              return '<button type="button" class="og-bar ' + cls + '" data-occ="' + o.r.id + '" style="left:' + pct(a) + ';width:calc(' + pct(b) + ' - ' + pct(a) + ')" title="' + esc(o.r.academy + ' ' + o.outS + '–' + o.outE) + '">' + esc(lbl) + '</button>';
             }).join('') + '</div></div>';
         }).join('')
         + (now >= lo && now <= hi ? '<div class="og-now" style="left:calc(110px + (100% - 110px) * ' + ((now - lo) / span).toFixed(4) + ')"><i>지금 ' + fromM(now) + '</i></div>' : '')
@@ -550,6 +620,121 @@
         + '<button class="og-btn ' + (r.status === 'parent' ? '' : 'pri') + '" data-rev="' + r.id + '" style="height:34px;padding:0 12px">검토</button></div>';
     }).join('') : '<div class="og-empty" style="padding:16px 4px">대기 중인 신청이 없어요</div>') + '</div>';
     return h + '<div class="og-main">' + tl + '<div class="og-side">' + side + '</div></div>';
+  }
+
+  function alertCard(o) {
+    var rec = outRec(O.outs, o), st2 = occState(o, rec), now = nowM();
+    var lateBy = st2 === 'late' ? now - toM(o.outE) : retMin(rec) - toM(o.outE);
+    return '<div class="og-alert" data-alert="' + o.r.id + '"><span class="ic">' + ico('alert', 22) + '</span><div class="t"><b>' + esc(o.r.studentName) + ' ' + (st2 === 'late' ? '미복귀' : '늦게 복귀') + '</b>'
+      + '<div>' + esc(o.r.academy) + ' · ' + o.outE + ' 복귀 예정 · ' + (st2 === 'late' ? lateBy + '분 지났어요' : fromM(retMin(rec)) + ' 복귀 (' + lateBy + '분 늦음)') + (rec && rec.parentNotified ? ' · 학부모 알림 보냄' : '') + '</div></div>'
+      + '<div class="b">' + (st2 === 'late' ? '<button class="og-btn" data-dec="back">복귀 확인</button>' : '')
+      + '<button class="og-btn" data-dec="pen">벌점 주기…</button>' + (rec && rec.parentNotified ? '' : '<button class="og-btn" data-dec="parent">학부모에게 알리기</button>') + '<button class="og-btn ghost" data-dec="none">넘어가기</button></div>'
+      + '<div class="pen" hidden><label class="og-lab" style="margin:0" for="pen-' + o.r.id + '">벌점</label><input type="number" class="og-in" id="pen-' + o.r.id + '" value="2" min="1" max="20" style="width:70px">'
+      + '<input class="og-in" data-pr value="외출 ' + (st2 === 'late' ? '미복귀' : '복귀 지각') + ' (' + md(today()) + ' ' + esc(o.r.academy) + ')" maxlength="60" style="flex:1;min-width:180px"><button class="og-btn pri" data-dec="penok">벌점 주기</button></div></div>';
+  }
+  function decide(reqId, act, card) {
+    var o = occsOn(O.reqs, today()).filter(function (x) { return x.r.id === reqId; })[0]; if (!o) return;
+    var f = F(), p = me().profile || {}, ref = f.doc(f.db, 'outings', outKey(reqId, today()));
+    var base = { reqId: reqId, date: today(), studentUid: o.r.studentUid, studentName: o.r.studentName || '', branch: o.r.branch || '', academy: o.r.academy || '', kind: o.r.kind, outS: o.outS, outE: o.outE };
+    var fail = function (e) { toast('저장하지 못했어요: ' + (e.message || e)); };
+    if (act === 'back') { markReturn(o, 'teacher').then(function () { toast(o.r.studentName + ' 복귀를 확인했어요'); }, fail); return; }
+    if (act === 'pen') { var pen = card.querySelector('.pen'); pen.hidden = !pen.hidden; if (!pen.hidden) pen.querySelector('input').focus(); return; }
+    if (act === 'parent') {
+      studentDoc(o.r.studentUid).then(function (u) {
+        var ps = u.parents || [];
+        if (!ps.length) { toast('연결된 학부모 계정이 없어요'); return; }
+        push(ps, '자녀가 아직 돌아오지 않았어요', (o.r.studentName || '자녀') + ' · ' + o.r.academy + ' · ' + o.outE + ' 복귀 예정이었어요');
+        return f.setDoc(ref, Object.assign(base, { parentNotified: Date.now(), parentNotifiedBy: p.name || '' }), { merge: true }).then(function () { toast('학부모님께 알렸어요'); });
+      }).catch(fail);
+      return;
+    }
+    if (act === 'none') { f.setDoc(ref, Object.assign(base, { lateDecision: { action: 'none', by: p.name || '', at: Date.now() } }), { merge: true }).then(function () { toast('넘어갔어요'); }, fail); return; }
+    if (act === 'penok') {
+      var pts = Math.max(1, Math.min(20, parseInt(card.querySelector('.pen input[type=number]').value, 10) || 0)), why = card.querySelector('[data-pr]').value.trim() || '외출 복귀 지각';
+      f.addDoc(f.collection(f.db, 'points'), { branch: o.r.branch || me().branch, studentUid: o.r.studentUid, type: 'minus', reason: why, points: pts, givenBy: me().uid, givenByName: p.name || '', createdAt: f.serverTimestamp(), outingId: outKey(reqId, today()) })
+        .then(function () { return f.setDoc(ref, Object.assign(base, { lateDecision: { action: 'penalty', points: pts, by: p.name || '', at: Date.now() } }), { merge: true }); })
+        .then(function () { push([o.r.studentUid], '벌점 ' + pts + '점', why); toast('벌점 ' + pts + '점을 줬어요'); }, fail);
+    }
+  }
+  function openOcc(reqId) {
+    var o = occsOn(O.reqs, today()).filter(function (x) { return x.r.id === reqId; })[0]; if (!o) return openReview(reqId);
+    var rec = outRec(O.outs, o), st2 = occState(o, rec);
+    var stTxt = { before: '나가기 전', out: '외출 중', due: '돌아올 시간', late: '미복귀', back: '복귀함', lateBack: '늦게 복귀' }[st2];
+    modal('<div class="og-mh"><div class="og-av lg">' + esc((o.r.studentName || '?').slice(0, 1)) + '</div><div><b>' + esc(o.r.studentName) + '</b> ' + '<span class="og-tag ' + (st2 === 'late' ? 'no' : st2 === 'back' ? 'ok' : 'kd') + '">' + stTxt + '</span><small>' + esc(o.r.academy) + (o.r.subject ? ' · ' + esc(o.r.subject) : '') + '</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
+      + '<div class="og-mb"><div class="og-grid"><div class="og-f"><span>나감</span><b>' + o.outS + '</b></div><div class="og-f"><span>돌아옴(예정)</span><b>' + o.outE + '</b></div><div class="og-f"><span>복귀 체크</span><b>' + (rec && rec.returnedAt ? fromM(retMin(rec)) + ' · ' + esc(rec.returnedBy === 'student' ? '학생' : (rec.returnedByName || '선생님')) : '아직') + '</b></div>'
+      + (rec && rec.lateDecision ? '<div class="og-f"><span>지각 처리</span><b>' + (rec.lateDecision.action === 'penalty' ? '벌점 ' + rec.lateDecision.points + '점' : '넘어감') + ' · ' + esc(rec.lateDecision.by || '') + '</b></div>' : '') + '</div>'
+      + '<div class="og-hist">알림: 출발 ' + (rec && rec.sentLeave ? '보냄' : '아직') + ' · 복귀 ' + (rec && rec.sentReturn ? '보냄' : '아직') + (rec && rec.sentLate ? ' · 미복귀 알림 보냄' : '') + (rec && rec.parentNotified ? ' · 학부모 알림 보냄' : '') + '</div></div>'
+      + '<div class="og-mf"><div class="note"></div><button class="og-btn" id="ogo-req">신청서 보기</button>' + (rec && rec.returnedAt ? '<button class="og-btn" id="ogo-undo">복귀 체크 취소</button>' : (st2 !== 'before' ? '<button class="og-btn pri" id="ogo-back">복귀 확인</button>' : '')) + '</div>', function (ov) {
+        var b1 = ov.querySelector('#ogo-req'); if (b1) b1.onclick = function () { openReview(reqId); };
+        var b2 = ov.querySelector('#ogo-back'); if (b2) b2.onclick = function () { b2.disabled = true; markReturn(o, 'teacher').then(function () { closeModal(); toast('복귀를 확인했어요'); }, function (e) { b2.disabled = false; toast(e.message); }); };
+        var b3 = ov.querySelector('#ogo-undo'); if (b3) b3.onclick = function () { var f = F(); f.updateDoc(f.doc(f.db, 'outings', outKey(reqId, today())), { returnedAt: null, returnedBy: null, returnedByName: null }).then(function () { closeModal(); toast('복귀 체크를 취소했어요'); }); };
+      });
+  }
+
+  /* ---------- 인쇄 ---------- */
+  function openPrint() {
+    var ws = weekStart(today());
+    modal('<div class="og-mh"><div><b>외출표 인쇄</b><small>기간을 고르면 A4로 인쇄할 수 있게 새 창이 열려요</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
+      + '<div class="og-mb"><div class="og-row"><div><label class="og-lab" for="ogp-a">시작일</label><input type="date" class="og-in" id="ogp-a" value="' + ws + '"></div><div><label class="og-lab" for="ogp-b">종료일</label><input type="date" class="og-in" id="ogp-b" value="' + addD(ws, 6) + '"></div></div>'
+      + '<div class="og-radio" id="ogp-mode"><label class="on"><input type="radio" name="ogp-m" value="day" checked><span>날짜별<small>하루 한 장 · 시간순으로 학생·학원·나감·돌아옴·확인 칸 (데스크 체크용)</small></span></label>'
+      + '<label><input type="radio" name="ogp-m" value="stu"><span>학생별<small>학생 한 명씩 기간 안의 학원·외출 일정 (학부모 안내·상담용)</small></span></label></div>'
+      + '<div class="og-err" id="ogp-err" role="alert"></div></div>'
+      + '<div class="og-mf"><div class="note"></div><button class="og-btn ghost" data-og-close>취소</button><button class="og-btn pri" id="ogp-go">' + ico('print', 16) + '인쇄 미리 보기</button></div>', function (ov) {
+        ov.querySelector('#ogp-mode').addEventListener('change', function () { ov.querySelectorAll('#ogp-mode label').forEach(function (l) { l.classList.toggle('on', l.querySelector('input').checked); }); });
+        ov.querySelector('#ogp-go').onclick = function () {
+          var a = ov.querySelector('#ogp-a').value, b = ov.querySelector('#ogp-b').value, mode = ov.querySelector('input[name="ogp-m"]:checked').value;
+          if (!a || !b || b < a) { ov.querySelector('#ogp-err').textContent = '기간을 확인해 주세요.'; return; }
+          var n = 0; for (var d = a; d <= b && n < 62; d = addD(d, 1)) n++;
+          if (n > 31) { ov.querySelector('#ogp-err').textContent = '한 번에 31일까지 인쇄할 수 있어요.'; return; }
+          var w = window.open('', '_blank');
+          if (!w) { ov.querySelector('#ogp-err').textContent = '새 창이 막혔어요. 팝업 허용 후 다시 눌러 주세요.'; return; }
+          w.document.open(); w.document.write(printHtml(a, b, mode)); w.document.close();
+          closeModal();
+          setTimeout(function () { try { w.focus(); w.print(); } catch (e) { } }, 600);
+        };
+      });
+  }
+  function printHtml(a, b, mode) {
+    var days = []; for (var d = a; d <= b; d = addD(d, 1)) days.push(d);
+    var br = me().branch || '';
+    var head = '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>외출표 ' + md(a) + '~' + md(b) + '</title>'
+      + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@700&display=swap">'
+      + '<style>@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{margin:0;font-family:"Noto Sans KR",sans-serif;color:#1A1010;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+      + '.pg{page-break-after:always;padding:0}.pg:last-child{page-break-after:auto}'
+      + '.hd{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:2.5px solid #7B1D1D;padding-bottom:8px;margin-bottom:12px}'
+      + '.hd h1{margin:0;font-family:"Noto Serif KR",serif;font-size:20pt;color:#7B1D1D}.hd .s{font-size:9.5pt;color:#7A6060;text-align:right;line-height:1.5}.hd .k{font-size:8.5pt;font-weight:700;color:#B8841A;letter-spacing:.12em}'
+      + 'table{width:100%;border-collapse:collapse;table-layout:fixed}th{background:#F2EDE6;color:#3D2B2B;font-size:9.5pt;font-weight:700;padding:7px 6px;border:1px solid #D9CFC6;text-align:left}'
+      + 'td{border:1px solid #D9CFC6;padding:8px 6px;font-size:10.5pt;vertical-align:middle;word-break:keep-all}tr{page-break-inside:avoid}'
+      + '.t{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}.mu{color:#7A6060;font-size:9pt}.box{height:26px}.empty{padding:30px;text-align:center;color:#7A6060;border:1px dashed #D9CFC6;border-radius:8px}'
+      + '.kd{display:inline-block;font-size:8pt;font-weight:700;padding:1px 6px;border-radius:4px;background:#F6E9E9;color:#7B1D1D}.kd.o{background:#FBEFD9;color:#7A4E0B}'
+      + '.ft{margin-top:10px;font-size:8.5pt;color:#7A6060}.bar{display:none}@media screen{body{background:#EDE8E0}.pg{background:#fff;width:210mm;min-height:297mm;margin:12px auto;padding:14mm 12mm;box-shadow:0 4px 16px rgba(0,0,0,.12)}.bar{display:flex;position:sticky;top:0;justify-content:center;gap:8px;padding:10px;background:#7B1D1D}.bar button{font:inherit;font-weight:700;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;background:#fff;color:#7B1D1D}}</style></head><body>'
+      + '<div class="bar"><button onclick="window.print()">인쇄하기</button><button onclick="window.close()">닫기</button></div>';
+    var hd = function (title, sub) { return '<div class="hd"><div><div class="k">MENTORS · 학원 · 외출</div><h1>' + title + '</h1></div><div class="s">' + esc(br) + '<br>' + sub + '</div></div>'; };
+    var body = '';
+    if (mode === 'day') {
+      days.forEach(function (ds) {
+        var occ = occsOn(O.reqs, ds);
+        body += '<div class="pg">' + hd(mdDow(ds) + ' 외출표', '외출 ' + occ.length + '건 · 출력 ' + md(today())) + (occ.length
+          ? '<table><colgroup><col style="width:15%"><col style="width:9%"><col style="width:27%"><col style="width:10%"><col style="width:10%"><col style="width:12%"><col style="width:17%"></colgroup><tr><th>학생</th><th>학년</th><th>학원 · 장소</th><th>나감</th><th>돌아옴</th><th>실제 복귀</th><th>확인</th></tr>'
+            + occ.map(function (o) { return '<tr><td><b>' + esc(o.r.studentName) + '</b></td><td class="mu">' + esc(gradeShort(o.r.studentGrade)) + '</td><td>' + esc(o.r.academy) + (o.r.subject ? ' <span class="mu">' + esc(o.r.subject) + '</span>' : '') + (o.r.kind === 'once' ? ' <span class="kd o">하루</span>' : '') + '</td><td class="t">' + o.outS + '</td><td class="t">' + o.outE + '</td><td class="box"></td><td class="box"></td></tr>'; }).join('') + '</table>'
+          : '<div class="empty">이날은 승인된 외출이 없어요</div>') + '<div class="ft">실제 복귀 시각과 확인자 서명을 적어 주세요. 앱에서 [복귀 확인]을 누르면 기록이 남아요.</div></div>';
+      });
+    } else {
+      var by = {};
+      days.forEach(function (ds) { occsOn(O.reqs, ds).forEach(function (o) { (by[o.r.studentUid] = by[o.r.studentUid] || { r: o.r, list: [] }).list.push({ d: ds, o: o }); }); });
+      var ks = Object.keys(by).sort(function (x, y) { return (by[x].r.studentName || '').localeCompare(by[y].r.studentName || '', 'ko'); });
+      if (!ks.length) body = '<div class="pg">' + hd('학생별 외출 일정', md(a) + ' ~ ' + md(b)) + '<div class="empty">이 기간에는 승인된 외출이 없어요</div></div>';
+      ks.forEach(function (k) {
+        var X = by[k];
+        var regs = O.reqs.filter(function (r) { return r.studentUid === k && r.status === 'approved' && r.kind === 'regular'; });
+        body += '<div class="pg">' + hd(esc(X.r.studentName) + ' 학생 외출 일정', esc(gradeShort(X.r.studentGrade)) + ' · ' + md(a) + ' ~ ' + md(b))
+          + (regs.length ? '<table style="margin-bottom:14px"><tr><th style="width:30%">다니는 학원</th><th style="width:18%">요일</th><th>수업</th><th>외출</th></tr>' + regs.map(function (r) { return '<tr><td><b>' + esc(r.academy) + '</b>' + (r.subject ? '<br><span class="mu">' + esc(r.subject) + '</span>' : '') + '</td><td>' + esc(daysTxt(r)) + '</td><td class="t">' + esc(classTxt(r)) + '</td><td class="t">' + esc(outTxt(r)) + '</td></tr>'; }).join('') + '</table>' : '')
+          + '<table><colgroup><col style="width:20%"><col style="width:40%"><col style="width:20%"><col style="width:20%"></colgroup><tr><th>날짜</th><th>학원 · 장소</th><th>나감</th><th>돌아옴</th></tr>'
+          + X.list.map(function (x) { return '<tr><td><b>' + mdDow(x.d) + '</b></td><td>' + esc(x.o.r.academy) + (x.o.r.kind === 'once' ? ' <span class="kd o">하루</span>' : '') + '</td><td class="t">' + x.o.outS + '</td><td class="t">' + x.o.outE + '</td></tr>'; }).join('') + '</table>'
+          + '<div class="ft">외출 ' + X.list.length + '회 · 일정이 바뀌면 앱에서 다시 신청해 주세요.</div></div>';
+      });
+    }
+    return head + body + '</body></html>';
   }
 
   function vWeek() {
@@ -631,14 +816,16 @@
 
   document.addEventListener('click', function (e) {
     var root = document.getElementById('og-teacher'); if (!root || !root.contains(e.target)) return;
-    var t = e.target.closest('[data-tab],[data-rev],[data-og],[data-stu],[data-wk],[data-grade],[data-logf]'); if (!t) return;
+    var t = e.target.closest('[data-tab],[data-rev],[data-occ],[data-dec],[data-og],[data-stu],[data-wk],[data-grade],[data-logf]'); if (!t) return;
+    if (t.hasAttribute('data-occ')) { openOcc(t.getAttribute('data-occ')); return; }
+    if (t.hasAttribute('data-dec')) { var card = t.closest('[data-alert]'); decide(card.getAttribute('data-alert'), t.getAttribute('data-dec'), card); return; }
     if (t.hasAttribute('data-tab')) { O.tab = t.getAttribute('data-tab'); drawTeacher(); }
     else if (t.hasAttribute('data-rev')) openReview(t.getAttribute('data-rev'));
     else if (t.hasAttribute('data-stu')) { O.sel = t.getAttribute('data-stu'); drawTeacher(); }
     else if (t.hasAttribute('data-wk')) { var v = +t.getAttribute('data-wk'); O.week = v === 0 ? 0 : O.week + v; drawTeacher(); }
     else if (t.hasAttribute('data-grade')) { O.grade = t.getAttribute('data-grade'); drawTeacher(); }
     else if (t.hasAttribute('data-logf')) { O.logF = t.getAttribute('data-logf'); drawTeacher(); }
-    else { var a = t.getAttribute('data-og'); if (a === 'new') pickStudent(staffNew); else if (a === 'new-sel') staffNew(stuOf(O.sel) || { uid: O.sel, name: (O.reqs.filter(function (r) { return r.studentUid === O.sel; })[0] || {}).studentName }); else if (a === 'unsel') { O.sel = null; drawTeacher(); } }
+    else { var a = t.getAttribute('data-og'); if (a === 'print') openPrint(); else if (a === 'new') pickStudent(staffNew); else if (a === 'new-sel') staffNew(stuOf(O.sel) || { uid: O.sel, name: (O.reqs.filter(function (r) { return r.studentUid === O.sel; })[0] || {}).studentName }); else if (a === 'unsel') { O.sel = null; drawTeacher(); } }
   });
   document.addEventListener('input', function (e) {
     if (e.target && e.target.id === 'og-q') { O.q = e.target.value; var pos = e.target.selectionStart; drawTeacher(); var i = document.getElementById('og-q'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (x) { } } }
@@ -656,12 +843,14 @@
         var a = document.createElement('div'); a.className = x[2]; a.id = x[1]; a.dataset.idx = '17'; a.setAttribute('onclick', 'teacherTab(17)'); a.innerHTML = ICON + x[3];
         ref.parentNode.insertBefore(a, ref);
       });
-      setTimeout(function () { css(); listen(); }, 800);
+      setTimeout(function () { css(); listen(); listenOutsFresh(); }, 800);
+      if (!O.decTick) O.decTick = setInterval(function () { if (!isStaff()) return; listenOutsFresh(); decorateCards(); }, 30000);
       return r;
     };
     window.buildTeacherTabs._og = true;
     var _rt = window.renderTeacher;
     window.renderTeacher = function (i) {
+      if (i === 0) setTimeout(decorateCards, 1500);
       if (i !== 17) return _rt.apply(this, arguments);
       try { _rt.call(this, -1); } catch (e) { }
       var c = document.getElementById('teacher-content');
@@ -676,11 +865,15 @@
    *  학생 화면
    * ===================================================== */
   function listenMine() {
-    if (O.myUnsub) return;
     var f = F(), m = me(); if (!m.uid) return;
+    if (!O.myOutUnsub) O.myOutUnsub = f.onSnapshot(f.query(f.collection(f.db, 'outings'), f.where('studentUid', '==', m.uid)), function (s) {
+      O.myOuts = {}; s.docs.forEach(function (d) { O.myOuts[d.id] = Object.assign({ id: d.id }, d.data()); });
+      stuTick(); if (document.getElementById('og-st')) drawStudent();
+    }, function () { });
+    if (O.myUnsub) return;
     O.myUnsub = f.onSnapshot(f.query(f.collection(f.db, 'outingRequests'), f.where('studentUid', '==', m.uid)), function (s) {
       O.mine = s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
-      if (document.getElementById('og-st')) drawStudent();
+      stuTick(); if (document.getElementById('og-st')) drawStudent();
     }, function () { });
   }
   function openStudent(tab) {
@@ -706,20 +899,26 @@
   }
   function vStuToday() {
     var td = today(), now = nowM(), occ = occsOn(O.mine, td);
-    var cur = occ.filter(function (o) { return toM(o.outS) <= now && now < toM(o.outE); })[0];
-    var next = occ.filter(function (o) { return toM(o.outS) > now; })[0];
+    var stOf = function (o) { return occState(o, outRec(O.myOuts, o)); };
+    var cur = occ.filter(function (o) { var x = stOf(o); return x === 'out' || x === 'due' || x === 'late'; })[0];
+    var next = occ.filter(function (o) { return stOf(o) === 'before'; })[0];
     var h = '';
-    if (cur) {
+    if (cur && stOf(cur) !== 'out') {
+      var over = now - toM(cur.outE);
+      h += '<div class="og-hero" style="' + (over >= 15 ? 'background:linear-gradient(150deg,#C62828,#8E1B1B)' : '') + '"><div style="min-width:0;flex:1"><div class="k">' + (over > 0 ? '복귀 시각이 ' + over + '분 지났어요' : '돌아올 시간이에요') + '</div><h4>' + esc(cur.r.academy) + '</h4><p>' + cur.outE + '까지 돌아오기로 했어요. 도착하면 눌러 주세요.</p>'
+        + '<button class="og-btn" data-s="back" data-id="' + cur.r.id + '" style="margin-top:10px;background:#fff;color:var(--burg);border:none;height:42px;padding:0 18px">' + ico('home', 18) + '복귀했어요</button></div></div>';
+    } else if (cur) {
       var a = toM(cur.outS), b = toM(cur.outE), left = b - now, C = 2 * Math.PI * 38, frac = Math.max(0, Math.min(1, left / (b - a)));
       h += '<div class="og-hero"><div class="ring"><svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="44" cy="44" r="38" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="8"/><circle cx="44" cy="44" r="38" fill="none" stroke="#F3C987" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (C * frac).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 44 44)"/></svg><div><small>남은 시간</small><b>' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + '</b></div></div>'
-        + '<div style="min-width:0"><div class="k">외출 중</div><h4>' + esc(cur.r.academy) + (cur.r.subject ? ' ' + esc(cur.r.subject) : '') + '</h4><p>' + cur.outE + '까지 돌아와요</p></div></div>';
+        + '<div style="min-width:0"><div class="k">외출 중 · 공부 타이머는 멈춰요</div><h4>' + esc(cur.r.academy) + (cur.r.subject ? ' ' + esc(cur.r.subject) : '') + '</h4><p>' + cur.outE + '까지 돌아와요</p>'
+        + '<button class="og-btn" data-s="back" data-id="' + cur.r.id + '" style="margin-top:10px;background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35);height:38px">' + ico('home', 17) + '일찍 돌아왔어요</button></div></div>';
     } else if (next) {
       var m = toM(next.outS) - now;
       h += '<div class="og-hero next"><div style="width:52px;height:52px;border-radius:14px;background:var(--burg-l);color:var(--burg);display:flex;align-items:center;justify-content:center;flex:none">' + ico('walk', 26) + '</div><div style="min-width:0"><div class="k">' + (m < 60 ? m + '분 뒤 외출' : '오늘 ' + next.outS + ' 외출') + '</div><h4>' + esc(next.r.academy) + (next.r.subject ? ' ' + esc(next.r.subject) : '') + '</h4><p style="color:var(--tx3)">' + next.outS + ' 나감 · ' + next.outE + ' 복귀 · 수업 ' + next.s + '–' + next.e + '</p></div></div>';
     }
     // 교시 + 외출 타임라인
     var items = blocks().filter(function (x) { return x.type === 'class'; }).map(function (x) { return { k: 'c', a: toM(x.s), b: toM(x.e), t: x.label, s: x.s, e: x.e }; });
-    occ.forEach(function (o) { items.push({ k: 'o', a: toM(o.outS), b: toM(o.outE), t: '외출 · ' + o.r.academy + (o.r.subject ? ' ' + o.r.subject : ''), s: o.outS, e: o.outE }); });
+    occ.forEach(function (o) { var rec = outRec(O.myOuts, o); items.push({ k: 'o', a: toM(o.outS), b: toM(o.outE), t: '외출 · ' + o.r.academy + (o.r.subject ? ' ' + o.r.subject : ''), s: o.outS, e: o.outE, back: rec && rec.returnedAt ? fromM(retMin(rec)) : null }); });
     items.sort(function (x, y) { return x.a - y.a || (x.k === 'o' ? -1 : 1); });
     var k = kst();
     h += '<div style="display:flex;align-items:baseline;justify-content:space-between"><b style="font-size:14.5px">오늘 · ' + (k.getMonth() + 1) + '월 ' + k.getDate() + '일 ' + DOW[k.getDay()] + '요일</b><span style="font-size:12px;color:var(--tx3)">' + (occ.length ? '외출 ' + occ.length + '건' : '외출 없는 날') + '</span></div>';
@@ -727,7 +926,7 @@
       var st = now >= x.b ? 'done' : now >= x.a ? 'cur' : '';
       var overl = x.k === 'c' && occ.some(function (o) { return toM(o.outS) < x.b && toM(o.outE) > x.a; });
       return '<div class="og-tlv-i"><span class="og-dot ' + (x.k === 'o' && !st ? 'out' : st) + '"></span><div class="og-tlv-c' + (x.k === 'o' ? ' out' : '') + '"><div class="h"><b>' + esc(x.t) + '</b><span>' + x.s + '–' + x.e + '</span></div>'
-        + (x.k === 'o' && st === 'cur' ? '<small>지금 외출 중</small>' : overl ? '<small style="color:#7A4E0B">외출로 일부 빠져요</small>' : '') + '</div></div>';
+        + (x.k === 'o' && x.back ? '<small style="color:var(--green)">' + x.back + ' 복귀 체크</small>' : x.k === 'o' && st === 'cur' ? '<small>지금 외출 중</small>' : overl ? '<small style="color:#7A4E0B">외출로 일부 빠져요</small>' : '') + '</div></div>';
     }).join('') + '</div>';
     if (!occ.length && !O.mine.length) h += '<div class="og-empty">학원에 다니거나 외출할 일이 있으면 아래 [학원 · 외출 신청]을 눌러 주세요.</div>';
     return h;
@@ -766,9 +965,83 @@
       return;
     }
     var a = t.getAttribute('data-s');
+    if (a === 'back') { doReturn(t.getAttribute('data-id'), t); return; }
     if (a === 'close') closeStudent();
     else if (a === 'new') openForm({});
   });
+
+  function doReturn(reqId, btn) {
+    var o = occsOn(O.mine, today()).filter(function (x) { return x.r.id === reqId; })[0]; if (!o) return;
+    if (btn) btn.disabled = true;
+    markReturn(o, 'student').then(function () { toast('복귀 체크했어요. 다시 공부를 시작해 볼까요?'); }, function (e) { if (btn) btn.disabled = false; toast('저장하지 못했어요: ' + (e.message || e)); });
+  }
+  /* 학생: 30초마다 — 외출 중 타이머 멈춤 · 상단 알림 띠 · 오늘 할 일 한 줄 */
+  function stuTick() {
+    var p = me().profile || {}; if (p.role !== 'student') return;
+    css();
+    var td = today(), now = nowM(), occ = occsOn(O.mine, td);
+    var live = occ.map(function (o) { return { o: o, st: occState(o, outRec(O.myOuts, o)) }; });
+    // 1) 외출 시작 → 타이머 멈춤 (외출마다 한 번)
+    live.forEach(function (x) {
+      if (x.st !== 'out') return;
+      var k = 'og_pause_' + outKey(x.o.r.id, td);
+      try { if (sessionStorage.getItem(k)) return; } catch (e) { }
+      try { if (F().timerRunning && F().timerRunning() && window.togglePause) { window.togglePause(); toast('외출 시간이라 공부 타이머를 멈췄어요'); } sessionStorage.setItem(k, '1'); } catch (e) { }
+    });
+    // 2) 상단 띠: 외출 중 / 돌아올 시간 / 미복귀
+    var cur = live.filter(function (x) { return x.st === 'out' || x.st === 'due' || x.st === 'late'; })[0];
+    var fl = document.getElementById('og-float'), onStu = document.getElementById('screen-student') && document.getElementById('screen-student').classList.contains('active');
+    var hide = false; try { hide = sessionStorage.getItem('og_float_hide') === (cur ? outKey(cur.o.r.id, td) + cur.st : ''); } catch (e) { }
+    if (!cur || !onStu || document.getElementById('og-st') || hide) { if (fl) fl.remove(); }
+    else {
+      if (!fl) { fl = document.createElement('div'); fl.id = 'og-float'; document.body.appendChild(fl); }
+      var over = now - toM(cur.o.outE);
+      fl.className = 'og-float' + (cur.st === 'late' ? ' late' : '');
+      fl.innerHTML = ico('walk', 18) + '<span>' + (cur.st === 'out' ? '<b>외출 중</b> · ' + cur.o.outE + '까지 복귀' : cur.st === 'due' ? '<b>돌아올 시간</b> · ' + cur.o.outE : '<b>복귀 ' + over + '분 늦음</b>') + '</span>'
+        + '<button type="button" data-fl="back">복귀했어요</button><button type="button" class="x" data-fl="x" aria-label="띠 숨기기">' + ico('x', 16) + '</button>';
+      fl.onclick = function (e) {
+        var b = e.target.closest('[data-fl]'); if (!b) return;
+        if (b.getAttribute('data-fl') === 'x') { try { sessionStorage.setItem('og_float_hide', outKey(cur.o.r.id, td) + cur.st); } catch (er) { } fl.remove(); return; }
+        doReturn(cur.o.r.id, b);
+      };
+    }
+    // 3) 오늘 할 일 목록에 외출 한 줄 (기록에는 넣지 않고 화면에만)
+    O.todayOcc = live;
+    paintTodoRows();
+  }
+  function paintTodoRows() {
+    var list = document.getElementById('todo-list'); if (!list) return;
+    var live = O.todayOcc || [];
+    var sig = live.map(function (x) { return x.o.r.id + x.st; }).join('|');
+    var have = list.querySelectorAll('.og-vrow');
+    if (have.length === live.length && list.getAttribute('data-og') === sig && (!live.length || list.firstElementChild && list.firstElementChild.classList.contains('og-vrow'))) return;
+    have.forEach(function (n) { n.remove(); });
+    list.setAttribute('data-og', sig);
+    if (!live.length) return;
+    var html = live.map(function (x) {
+      var done = x.st === 'back' || x.st === 'lateBack', o = x.o, rec = outRec(O.myOuts, o);
+      var meta = done ? '<span class="hv2-m-done">' + fromM(retMin(rec)) + ' 복귀</span>' : x.st === 'out' ? '<span class="hv2-m-run">● 외출 중 · ' + o.outE + '까지 복귀</span>' : x.st === 'before' ? '<span>' + o.outS + ' 나감 · ' + o.outE + ' 복귀</span>' : '<span style="color:var(--red);font-weight:700">복귀 체크가 필요해요</span>';
+      return '<div class="todo-item hv2-row og-vrow' + (done ? ' done' : x.st === 'out' ? ' progressing' : '') + '" role="button" tabindex="0" onclick="mpOpenOuting(\'today\')" style="cursor:pointer">'
+        + '<span class="todo-check-hit hv2-ck hv2-ck-' + (done ? 'done' : 'idle') + '" aria-hidden="true"><span class="hv2-ckc">' + (done ? ico('check', 13, 3.2) : ico('walk', 13, 2.2)) + '</span></span>'
+        + '<span class="hv2-chip" style="--c:#7B1D1D">외출</span>'
+        + '<div class="hv2-rt"><div class="hv2-rtt">' + esc(o.outS + ' ' + o.r.academy + ' 외출') + '</div><div class="hv2-rtm">' + meta + '</div></div>'
+        + '<span class="hv2-edit hv2-open" aria-hidden="true">' + ico('chevR', 15, 2.4) + '</span></div>';
+    }).join('');
+    list.insertAdjacentHTML('afterbegin', html);
+  }
+  (function watchTodos() {
+    function loop() {
+      try {
+        if (!F() || !F().me) return;
+        var p = me().profile || {}; if (p.role !== 'student') return;
+        var list = document.getElementById('todo-list');
+        if (list && !list._ogObs && window.MutationObserver) { list._ogObs = true; new MutationObserver(function () { if (!list.querySelector('.og-vrow') && (O.todayOcc || []).length) { list.removeAttribute('data-og'); paintTodoRows(); } }).observe(list, { childList: true }); }
+        listenMine(); stuTick();
+      } catch (e) { }
+    }
+    setInterval(loop, 30000);
+    [3000, 8000, 15000].forEach(function (t) { setTimeout(loop, t); });
+  })();
 
   /* 학생 시간표 창에 [학원·외출] 버튼 */
   (function hookTT(n) {

@@ -20,6 +20,8 @@ function ensureFirebaseAdmin() {
 
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
+  // 외출 알림 (외부 예약 서비스가 5분마다 호출) — 이미 보낸 알림은 기록해 두므로 여러 번 불러도 같은 알림이 두 번 가지 않음
+  if (req.query && req.query.tick === "outing") return outingTick(req, res);
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   let body = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch (e) { body = {}; } }
@@ -221,5 +223,75 @@ async function parentOuting(body, res) {
     const code = String(e && e.code || "");
     if (code.indexOf("auth/") === 0) return res.status(401).json({ error: "다시 로그인해 주세요." });
     return res.status(500).json({ error: "처리 실패" });
+  }
+}
+
+/* ------------------------------------------------------------
+ * 외출 알림 틱 (GET /api/login-lookup?tick=outing, 5분마다)
+ *  - 나가기 10분 전: 학생 '곧 학원 갈 시간' · 선생님 '16:00 외출: 김OO 외 2명'
+ *  - 돌아올 시각: 학생 '돌아오면 복귀 체크'
+ *  - 돌아올 시각 + 15분까지 복귀 체크 없음: 선생님 '김OO 미복귀' (outings.late = true → 선생님 화면에 처리 카드)
+ *  - 상태는 outings/{신청서id}_{날짜} 에 기록
+ * ------------------------------------------------------------ */
+function kstNowParts() {
+  const k = new Date(Date.now() + 9 * 3600000);
+  return { date: k.toISOString().slice(0, 10), min: k.getUTCHours() * 60 + k.getUTCMinutes(), dow: k.getUTCDay() };
+}
+function toMin(t) { const p = String(t || "").split(":"); return (+p[0]) * 60 + (+p[1] || 0); }
+function occOf(o, date, dow) {
+  if (o.kind === "once") { if (o.date !== date) return null; const a = (o.slots || [])[0]; return a ? { outS: a.outS || a.s, outE: a.outE || a.e } : null; }
+  if (o.startDate && date < o.startDate) return null;
+  if (o.endDate && date > o.endDate) return null;
+  const sl = (o.slots || []).filter(x => x.dow === dow)[0];
+  return sl ? { outS: sl.outS || sl.s, outE: sl.outE || sl.e } : null;
+}
+async function outingTick(req, res) {
+  try {
+    ensureFirebaseAdmin();
+    const db = admin.firestore();
+    const n = kstNowParts();
+    const reqs = await db.collection("outingRequests").where("status", "==", "approved").get();
+    const occ = [];
+    reqs.docs.forEach(d => { const o = d.data(); const x = occOf(o, n.date, n.dow); if (x) occ.push(Object.assign({ id: d.id, o }, x)); });
+    if (!occ.length) return res.status(200).json({ ok: true, today: 0 });
+    const refs = occ.map(x => db.collection("outings").doc(x.id + "_" + n.date));
+    const snaps = await db.getAll(...refs);
+    const staffCache = {};
+    const staffOf = async (branch) => {
+      if (staffCache[branch]) return staffCache[branch];
+      const s = await db.collection("users").where("role", "in", ["teacher", "master"]).get();
+      staffCache[branch] = s.docs.filter(d => { const b = d.data().branch; return (!b || b === branch) && d.data().suspended !== true; }).map(d => d.id);
+      return staffCache[branch];
+    };
+    const jobs = [], leaveGroups = {}, stats = { leave: 0, back: 0, late: 0 };
+    occ.forEach((x, i) => {
+      const cur = snaps[i].exists ? snaps[i].data() : {};
+      const a = toMin(x.outS), b = toMin(x.outE), m = n.min, o = x.o;
+      const base = { reqId: x.id, date: n.date, studentUid: o.studentUid, studentName: o.studentName || "", branch: o.branch || "", academy: o.academy || "", kind: o.kind, outS: x.outS, outE: x.outE };
+      const upd = {};
+      if (!cur.sentLeave && m >= a - 10 && m <= a + 20) {
+        upd.sentLeave = Date.now(); stats.leave++;
+        jobs.push(pushTo(db, [o.studentUid], "곧 외출 시간이에요", x.outS + " 출발 · " + (o.academy || "") + " · " + x.outE + "까지 돌아와요"));
+        const g = (o.branch || "") + "|" + x.outS; (leaveGroups[g] = leaveGroups[g] || { branch: o.branch || "", outS: x.outS, names: [] }).names.push(o.studentName || "학생");
+      }
+      if (!cur.returnedAt && !cur.sentReturn && m >= b && m < b + 15) {
+        upd.sentReturn = Date.now(); stats.back++;
+        jobs.push(pushTo(db, [o.studentUid], "돌아올 시간이에요", "도착하면 앱에서 [복귀했어요]를 눌러 주세요"));
+      }
+      if (!cur.returnedAt && !cur.sentLate && m >= b + 15 && m <= b + 180) {
+        upd.sentLate = Date.now(); upd.late = true; stats.late++;
+        jobs.push(staffOf(o.branch || "").then(st => pushTo(db, st, "미복귀: " + (o.studentName || "학생"), x.outE + " 복귀 예정 · " + (o.academy || "") + " · 외출 관리에서 처리해 주세요")));
+      }
+      if (Object.keys(upd).length || !snaps[i].exists) jobs.push(refs[i].set(Object.assign(base, upd), { merge: true }));
+    });
+    Object.keys(leaveGroups).forEach(k => {
+      const g = leaveGroups[k];
+      const who = g.names.length > 1 ? g.names[0] + " 외 " + (g.names.length - 1) + "명" : g.names[0];
+      jobs.push(staffOf(g.branch).then(st => pushTo(db, st, g.outS + " 외출: " + who, "외출 관리에서 확인할 수 있어요")));
+    });
+    await Promise.all(jobs);
+    return res.status(200).json({ ok: true, today: occ.length, sent: stats, at: n.date + " " + Math.floor(n.min / 60) + ":" + String(n.min % 60).padStart(2, "0") });
+  } catch (e) {
+    return res.status(500).json({ error: "tick 실패", detail: String(e && e.message || e).slice(0, 200) });
   }
 }

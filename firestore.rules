@@ -232,6 +232,17 @@ service cloud.firestore {
       allow delete: if isStaff();
     }
 
+    // 실제 외출 기록 (날짜별). 알림 발송 기록은 서버가 씀. 학생은 '복귀했어요'만
+    match /outings/{id} {
+      allow read: if isStaff() || owns('studentUid');
+      allow create: if isStaff()
+        || (willOwn('studentUid') && request.resource.data.returnedBy == 'student'
+            && id == request.resource.data.reqId + '_' + request.resource.data.date);
+      allow update: if isStaff()
+        || (owns('studentUid') && onlyChanges(['returnedAt', 'returnedBy', 'returnedByName']) && request.resource.data.returnedBy == 'student');
+      allow delete: if isStaff();
+    }
+
     // ---------- 채팅 ----------
     function roomPath(roomId) { return /databases/$(database)/documents/chatRooms/$(roomId); }
     function inRoom(roomId) {

@@ -114,6 +114,7 @@ const storage = getStorage(app);
 window.MP_FB = { db: db, doc: doc, getDoc: getDoc, setDoc: setDoc, addDoc: addDoc, updateDoc: updateDoc, deleteDoc: deleteDoc, deleteField: deleteField, collection: collection, query: query, where: where, getDocs: getDocs, serverTimestamp: serverTimestamp,
   orderBy: orderBy, limit: limit, onSnapshot: onSnapshot, writeBatch: writeBatch, increment: increment, arrayUnion: arrayUnion,
   me: function(){ return { uid: currentUser && currentUser.uid, profile: currentProfile, branch: getBranch() }; },
+  timerRunning: function(){ try { return TimerEngine.status==='running'; } catch(e){ return false; } },
   ttBlocks: function(){ try { return MP_TT.blocks; } catch(e) { return null; } },
   idToken: function(){ return currentUser ? currentUser.getIdToken() : Promise.reject(new Error('로그인 필요')); },
   plannerDate: function(){ return getPlannerDate(); },
