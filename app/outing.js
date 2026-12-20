@@ -1031,6 +1031,7 @@
     }).join('');
     list.insertAdjacentHTML('afterbegin', html);
   }
+  O._tick = function () { stuTick(); };
   (function watchTodos() {
     function loop() {
       try {
