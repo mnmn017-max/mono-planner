@@ -141,7 +141,7 @@
     var m = {};
     (P.data.todos || []).forEach(function (t) {
       var x = m[t.date] || (m[t.date] = { sec: 0, n: 0, done: 0, subj: {}, items: [], live: null });
-      var s = secOf(t.studyTime); x.sec += s; x.n++;
+      var s = secOf(t.studyTime) || (t.liveSec || 0); x.sec += s; x.n++;
       if (t.status === 'done' || t.status === 'graded' || s > 0) x.done++;
       if (s) x.subj[t.subject] = (x.subj[t.subject] || 0) + s;
       if (t.status === 'progressing') x.live = t;
@@ -202,7 +202,7 @@
     var goal = Math.max(lw.sec, 4 * 3600), pct = Math.min(1, td.sec / goal), C = 2 * Math.PI * 45;
     var diff = td.sec - lw.sec, diffTxt = lw.sec ? ('지난주 ' + DOW[dowOf(today)] + '요일보다 <b class="' + (diff >= 0 ? 'pa-up' : 'pa-down') + '">' + (diff >= 0 ? '+' : '−') + hmK(Math.abs(diff)) + '</b>') : '지난주 같은 요일 기록 없음';
     var ring = '<svg width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="오늘 순공 ' + hmK(td.sec) + '"><circle cx="54" cy="54" r="45" fill="none" stroke="var(--surface3)" stroke-width="11"/>'
-      + '<circle cx="54" cy="54" r="45" fill="none" stroke="var(--burg)" stroke-width="11" stroke-linecap="round" stroke-dasharray="' + (C * pct).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 54 54)"/></svg>';
+      + (pct > 0 ? '<circle cx="54" cy="54" r="45" fill="none" stroke="var(--burg)" stroke-width="11" stroke-linecap="round" stroke-dasharray="' + (C * pct).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 54 54)"/>' : '') + '</svg>';
     var mp = monthPoints(), net = mp.plus - mp.minus, ww = weekWords();
     var com = (d.comments || [])[0];
     var gr = (d.grades || [])[0];
@@ -211,7 +211,7 @@
     out += '<section class="pa-card"><div class="pa-ring"><div class="pa-ringbox">' + ring + '<div><b>' + hm(td.sec) + '</b><span>오늘 순공</span></div></div>'
       + '<div class="pa-facts"><span>' + diffTxt + '</span><span>오늘 플래너 ' + (pm[today] ? '<b>' + clock(pm[today]) + ' 제출</b>' : '<b class="pa-down">아직 제출 전</b>') + '</span>'
       + '<span>할 일 ' + (td.n ? '<b>' + td.n + '개 중 ' + td.done + '개</b> 완료' : '<b>아직 없음</b>') + '</span></div></div></section>';
-    out += '<div class="pa-two"><button type="button" class="pa-card pa-mini" data-tab="grade" data-sub="points"><span>상벌점 · 이번 달</span><b style="color:' + (net >= 0 ? 'var(--green)' : 'var(--red)') + '">' + (net > 0 ? '+' : '') + net + '</b><small>상점 ' + mp.plus + ' · 벌점 ' + mp.minus + '</small></button>'
+    out += '<div class="pa-two"><button type="button" class="pa-card pa-mini" data-tab="grade" data-sub="points"><span>상벌점 · 이번 달</span><b style="color:' + (net >= 0 ? 'var(--green)' : 'var(--red)') + '">' + (net > 0 ? '+' : net < 0 ? '−' : '') + Math.abs(net) + '</b><small>상점 ' + mp.plus + ' · 벌점 ' + mp.minus + '</small></button>'
       + '<button type="button" class="pa-card pa-mini" data-tab="grade" data-sub="words"><span>단어 Test · 이번 주</span><b>' + (ww.n ? ww.pass + '/' + ww.n : '—') + '</b><small>' + (ww.n ? '통과 / 응시' : '이번 주 응시 없음') + '</small></button></div>';
     if (com) out += '<section class="pa-card"><div class="pa-com"><div class="pa-av">' + esc((com.teacherName || '선').slice(0, 1)) + '</div><div style="flex:1;min-width:0"><div class="pa-h" style="margin:0"><b style="font-size:13.5px">' + esc(com.teacherName) + ' 선생님 코멘트</b><span class="r">' + ago(com.createdAt) + '</span></div><p>' + esc(com.content) + '</p></div></div></section>';
     if (gr) out += '<section class="pa-card" data-tab="grade" style="cursor:pointer"><div class="pa-h">' + ico('chart', 17) + '<b>최근 성적</b><span class="r">' + esc(gr.examDate ? mdK(gr.examDate) : '') + '</span></div><div style="font-size:13px;color:var(--tx2);margin:-4px 0 10px">' + esc(gr.examName) + '</div>' + scoreGrid(gr.scores) + '</section>';
@@ -259,7 +259,7 @@
     var dd = dm[P.day] || { items: [], sec: 0 };
     out += '<section class="pa-card"><div class="pa-h">' + ico('note', 17) + '<b>' + mdK(P.day) + ' ' + DOW[dowOf(P.day)] + '요일 플래너</b><span class="r">' + (pm[P.day] ? clock(pm[P.day]) + ' 제출' : '제출 기록 없음') + '</span></div>'
       + (dd.items.length ? dd.items.map(function (t) {
-        var s = secOf(t.studyTime), st = t.status === 'progressing' ? '<span class="pa-tag gd">진행 중</span>' : (t.status === 'done' || t.status === 'graded' || s) ? '<span class="pa-tag ok">완료</span>' : '<span class="pa-tag mu">미완료</span>';
+        var s = secOf(t.studyTime) || (t.liveSec || 0), st = t.status === 'progressing' ? '<span class="pa-tag gd">진행 중</span>' : (t.status === 'done' || t.status === 'graded' || s) ? '<span class="pa-tag ok">완료</span>' : '<span class="pa-tag mu">미완료</span>';
         return '<div class="pa-row"><i class="pa-dot" style="background:' + (SUBJ_COL[t.subject] || 'var(--burg)') + '"></i><span class="t">' + esc(t.title || subjName(t.subject)) + '<small>' + esc(subjName(t.subject)) + (s ? ' · ' + hmK(s) : '') + '</small></span>' + st + '</div>';
       }).join('') : '<div class="pa-empty">이날 적은 할 일이 없어요</div>') + '</section>';
     return out;

@@ -81,7 +81,7 @@ async function parentData(body, res) {
     const c = child.uid;
     const from = kstDate(-41); // 6주
     const [todoS, planS, comS, ptS, grS, wrS, ttS] = await Promise.all([
-      db.collection("todos").where("uid", "==", c).select("date", "title", "subject", "status", "studyTime").get(),
+      db.collection("todos").where("uid", "==", c).select("date", "title", "subject", "status", "studyTime", "timerAccumMs", "timerAccum", "timerStartedAtMs", "timerRunning").get(),
       db.collection("planners").where("uid", "==", c).select("date", "submittedAt").get(),
       db.collection("comments").where("studentUid", "==", c).get(),
       db.collection("points").where("studentUid", "==", c).select("type", "reason", "points", "createdAt", "givenByName").get(),
@@ -90,7 +90,16 @@ async function parentData(body, res) {
       child.branch ? db.collection("timetables").doc(child.branch).get() : Promise.resolve(null)
     ]);
     const todos = todoS.docs.map(d => d.data()).filter(t => t.date && t.date >= from)
-      .map(t => ({ date: t.date, title: t.title || "", subject: t.subject || "", status: t.status || "none", studyTime: t.studyTime || null }));
+      .map(t => {
+        // 진행 중인 타이머(아직 studyTime이 안 적힌 것)도 지금까지 쌓인 시간으로 보여 줌
+        let live = 0;
+        if (!t.studyTime) {
+          const acc = typeof t.timerAccumMs === "number" ? t.timerAccumMs : Number(t.timerAccum || 0) * 1000;
+          const run = t.timerRunning && typeof t.timerStartedAtMs === "number" ? Math.max(0, Date.now() - t.timerStartedAtMs) : 0;
+          live = Math.min(16 * 3600, Math.floor((acc + run) / 1000));
+        }
+        return { date: t.date, title: t.title || "", subject: t.subject || "", status: t.status || "none", studyTime: t.studyTime || null, liveSec: live || 0 };
+      });
     const planners = planS.docs.map(d => d.data()).filter(p => p.date && p.date >= from && p.submittedAt)
       .map(p => ({ date: p.date, submittedAt: ms(p.submittedAt) }));
     const comments = comS.docs.map(d => Object.assign({ id: d.id }, d.data()))
