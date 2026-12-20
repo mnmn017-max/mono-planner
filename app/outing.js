@@ -687,7 +687,7 @@
     var ws = weekStart(today());
     modal('<div class="og-mh"><div><b>외출표 인쇄</b><small>기간을 고르면 A4로 인쇄할 수 있게 새 창이 열려요</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
       + '<div class="og-mb"><div class="og-row"><div><label class="og-lab" for="ogp-a">시작일</label><input type="date" class="og-in" id="ogp-a" value="' + ws + '"></div><div><label class="og-lab" for="ogp-b">종료일</label><input type="date" class="og-in" id="ogp-b" value="' + addD(ws, 6) + '"></div></div>'
-      + '<div class="og-radio" id="ogp-mode"><label class="on"><input type="radio" name="ogp-m" value="day" checked><span>날짜별<small>하루 한 장 · 시간순으로 학생·학원·나감·돌아옴·확인 칸 (데스크 체크용)</small></span></label>'
+      + '<div class="og-radio" id="ogp-mode"><label class="on"><input type="radio" name="ogp-m" value="day" checked><span>날짜별 · 외출·복귀 관리표<small>하루 한 장 · 왼쪽 타임라인 + 오른쪽 시각별 체크 (12명 넘으면 앞뒤 2장)</small></span></label>'
       + '<label><input type="radio" name="ogp-m" value="stu"><span>학생별<small>학생 한 명씩 기간 안의 학원·외출 일정 (학부모 안내·상담용)</small></span></label></div>'
       + '<div class="og-err" id="ogp-err" role="alert"></div></div>'
       + '<div class="og-mf"><div class="note"></div><button class="og-btn ghost" data-og-close>취소</button><button class="og-btn pri" id="ogp-go">' + ico('print', 16) + '인쇄 미리 보기</button></div>', function (ov) {
@@ -705,44 +705,118 @@
         };
       });
   }
+  /* 인쇄: 날짜별은 '외출·복귀 관리표' — 12명까지 가로 A4 한 장(왼쪽 타임라인 + 오른쪽 시각별 체크),
+     넘으면 앞뒤 2장(1장 타임라인 · 2장 체크표). 미복귀 기준 = 복귀 시각 + 15분 */
   function printHtml(a, b, mode) {
     var days = []; for (var d = a; d <= b; d = addD(d, 1)) days.push(d);
-    var br = me().branch || '';
-    var head = '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>외출표 ' + md(a) + '~' + md(b) + '</title>'
-      + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@700&display=swap">'
-      + '<style>@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{margin:0;font-family:"Noto Sans KR",sans-serif;color:#1A1010;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
-      + '.pg{page-break-after:always;padding:0}.pg:last-child{page-break-after:auto}'
-      + '.hd{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:2.5px solid #7B1D1D;padding-bottom:8px;margin-bottom:12px}'
-      + '.hd h1{margin:0;font-family:"Noto Serif KR",serif;font-size:20pt;color:#7B1D1D}.hd .s{font-size:9.5pt;color:#7A6060;text-align:right;line-height:1.5}.hd .k{font-size:8.5pt;font-weight:700;color:#B8841A;letter-spacing:.12em}'
-      + 'table{width:100%;border-collapse:collapse;table-layout:fixed}th{background:#F2EDE6;color:#3D2B2B;font-size:9.5pt;font-weight:700;padding:7px 6px;border:1px solid #D9CFC6;text-align:left}'
-      + 'td{border:1px solid #D9CFC6;padding:8px 6px;font-size:10.5pt;vertical-align:middle;word-break:keep-all}tr{page-break-inside:avoid}'
-      + '.t{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}.mu{color:#7A6060;font-size:9pt}.box{height:26px}.empty{padding:30px;text-align:center;color:#7A6060;border:1px dashed #D9CFC6;border-radius:8px}'
-      + '.kd{display:inline-block;font-size:8pt;font-weight:700;padding:1px 6px;border-radius:4px;background:#F6E9E9;color:#7B1D1D}.kd.o{background:#FBEFD9;color:#7A4E0B}'
-      + '.ft{margin-top:10px;font-size:8.5pt;color:#7A6060}.bar{display:none}@media screen{body{background:#EDE8E0}.pg{background:#fff;width:210mm;min-height:297mm;margin:12px auto;padding:14mm 12mm;box-shadow:0 4px 16px rgba(0,0,0,.12)}.bar{display:flex;position:sticky;top:0;justify-content:center;gap:8px;padding:10px;background:#7B1D1D}.bar button{font:inherit;font-weight:700;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;background:#fff;color:#7B1D1D}}</style></head><body>'
-      + '<div class="bar"><button onclick="window.print()">인쇄하기</button><button onclick="window.close()">닫기</button></div>';
-    var hd = function (title, sub) { return '<div class="hd"><div><div class="k">MENTORS · 학원 · 외출</div><h1>' + title + '</h1></div><div class="s">' + esc(br) + '<br>' + sub + '</div></div>'; };
+    var br = me().branch || '', LOGO = location.origin + '/assets/hv2/mentors-logo.png';
+    var warn = function (t) { return fromM(toM(t) + 15); };
+    var css = '@page{size:A4;margin:0}@page land{size:A4 landscape;margin:0}*{box-sizing:border-box}html,body{margin:0}'
+      + 'body{font-family:"Noto Sans KR",sans-serif;color:#1A1010;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+      + '.pg{width:210mm;height:297mm;padding:11mm 11mm;position:relative;overflow:hidden;background:#fff;page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}'
+      + '.pg.land{page:land;width:297mm;height:210mm;padding:8.5mm 9mm}'
+      + '.serif{font-family:"Noto Serif KR",serif}.num{font-variant-numeric:tabular-nums}'
+      + '.hd{display:flex;align-items:center;gap:12px}.hd img{width:44px;height:44px}.hd h1{margin:0;font-size:26px;flex:1}.hd h1 small{font-size:13px;color:#7A6060;font-weight:500;margin-left:8px;font-family:"Noto Sans KR",sans-serif}'
+      + '.hd .r{font-size:10.5px;color:#7A6060;text-align:right;line-height:1.6}.pn{position:absolute;top:5mm;right:11mm;font-size:10px;font-weight:700;color:#B8841A;letter-spacing:.14em}'
+      + '.ft{position:absolute;left:11mm;right:11mm;bottom:7mm;font-size:10px;color:#7A6060;display:flex;justify-content:space-between;gap:20px}.land .ft{left:9mm;right:9mm;bottom:5mm}'
+      + '.box{display:inline-block;width:16px;height:16px;border:1.6px solid currentColor;border-radius:4px}'
+      + '.empty{margin-top:40px;padding:40px;text-align:center;color:#7A6060;border:1px dashed #D9CFC6;border-radius:12px}'
+      /* 타임라인 */
+      + '.axis{position:relative;height:18px;font-size:10px;color:#7A6060}.axis span{position:absolute;transform:translateX(-50%)}'
+      + '.row{display:flex;align-items:center;border-top:1px solid #EDE4DD}.who{flex:none;min-width:0}.who b{font-size:13px;display:block}.who span{font-size:9.5px;color:#7A6060;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}'
+      + '.trk{position:relative;flex:1;height:100%}.g{position:absolute;top:0;bottom:0;width:1px;background:#F3ECE6}'
+      + '.bar{position:absolute;height:8px;border-radius:4px;background:repeating-linear-gradient(90deg,#E9D9D6 0 6px,#F4EAE8 6px 10px)}'
+      + '.st{position:absolute;transform:translateX(-50%);text-align:center}.st i{display:block;margin:0 auto;border:1.5px solid #7A6060;border-radius:50%;background:#fff}.st span{color:#3D2B2B;font-weight:700;display:block}'
+      + '.fl{position:absolute;transform:translateX(calc(-100% + 10px));background:#7B1D1D;color:#fff;border-radius:7px;box-shadow:0 2px 0 #4A0F0F}.fl.o{background:#9A6A10;box-shadow:0 2px 0 #5E400A}.fl.rt{transform:translateX(-10px)}'
+      + '.fl b{display:block;line-height:1.1}.fl span{opacity:.85}.fl .ck{position:absolute;border:1.6px solid #fff;border-radius:4px}'
+      + '.wn{position:absolute;transform:translateX(-100%);color:#B91C1C;font-weight:700;white-space:nowrap}'
+      /* 체크표 */
+      + '.hr{display:flex;align-items:center;gap:8px;margin:7px 0 1px;font-size:10px;font-weight:700;color:#B8841A}.hr:after{content:"";flex:1;height:1px;background:#E5DAD2}'
+      + '.ev{display:grid;align-items:center;gap:7px;border-bottom:1px solid #EDE4DD}.ev .t{font-weight:800}.ev .nm{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ev small{color:#7A6060;margin-left:5px}'
+      + '.ic{border-radius:5px;display:flex;align-items:center;justify-content:center;font-weight:800}.ev.o .ic{background:#F2EDE6;color:#3D2B2B}.ev.r .ic{background:#7B1D1D;color:#fff}.ev.r .t{color:#7B1D1D}'
+      + '.ev .x{color:#7A6060;border-bottom:1.3px solid #C9B9B5}.ev .bx{display:inline-block;border:1.6px solid #3D2B2B;border-radius:4px}.ev.r .bx{border-color:#7B1D1D}'
+      /* 가로 한 장 */
+      + '.wrap{display:grid;grid-template-columns:1.25fr 1fr;gap:20px;margin-top:10px}'
+      + '.sec h2{margin:0 0 6px;font-size:13px;display:flex;align-items:center;gap:8px;color:#7B1D1D}.sec h2 small{font-size:10px;color:#7A6060;font-weight:500}'
+      + '.lt .who{width:86px}.lt .bar{top:28px}.lt .st{top:21px}.lt .st i{width:18px;height:18px}.lt .st span{font-size:9px}'
+      + '.lt .fl{top:2px;padding:3px 7px 4px;min-width:76px}.lt .fl b{font-size:14px}.lt .fl span{font-size:8.5px}.lt .fl .ck{right:6px;top:6px;width:15px;height:15px}.lt .wn{top:50px;font-size:8.5px}.lt .axis{margin-left:86px}'
+      + '.rtc{border-left:1.5px dashed #D9CFC6;padding-left:18px}'
+      + '.rtc .ev{grid-template-columns:46px 30px 1fr 60px 16px;padding:3px 2px;font-size:10.5px}.rtc .ev .t{font-size:13.5px}.rtc .ev b{font-size:11.5px}.rtc .ev small{font-size:9px}'
+      + '.rtc .ic{width:28px;height:19px;font-size:9.5px}.rtc .ev .x{font-size:9px;height:15px;line-height:19px}.rtc .hr{margin:3px 0 0;font-size:9px}.rtc .bx{width:14px;height:14px}'
+      /* 2장 세트 */
+      + '.p1 .who{width:108px}.p1 .bar{top:30px}.p1 .st{top:22px}.p1 .st i{width:22px;height:22px}.p1 .st span{font-size:10px;margin-top:1px}'
+      + '.p1 .fl{top:4px;padding:4px 8px 5px;min-width:92px}.p1 .fl b{font-size:16px}.p1 .fl span{font-size:9px}.p1 .fl .ck{right:7px;top:7px;width:18px;height:18px}.p1 .wn{top:56px;font-size:9.5px}.p1 .axis{margin:14px 0 0 108px}'
+      + '.p2 .ev{grid-template-columns:62px 34px 1fr 104px 22px;padding:6px 4px;font-size:12px}.p2 .ev .t{font-size:17px}.p2 .ev b{font-size:13.5px}.p2 .ev small{font-size:10.5px}.p2 .ic{width:32px;height:24px;font-size:10.5px}.p2 .ev .x{font-size:10.5px;height:20px;line-height:26px}.p2 .bx{width:18px;height:18px}'
+      + '.bar2{display:none}@media screen{body{background:#EDE8E0}.pg{margin:12px auto;box-shadow:0 4px 16px rgba(0,0,0,.12)}.bar2{display:flex;position:sticky;top:0;z-index:5;justify-content:center;gap:8px;padding:10px;background:#7B1D1D}.bar2 button{font:inherit;font-weight:700;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;background:#fff;color:#7B1D1D}}'
+      /* 학생별 */
+      + '.stbl{width:100%;border-collapse:collapse;margin-top:14px;font-size:12.5px}.stbl th{background:#7B1D1D;color:#fff;font-size:11px;text-align:left;padding:8px 7px}.stbl td{padding:10px 7px;border-bottom:1px solid #E5DAD2}.stbl .rt{color:#7B1D1D;font-weight:800;font-size:15px}.stbl .wv{color:#B91C1C;font-weight:700;font-size:11px}'
+      + '.kd{font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;background:#FBEFD9;color:#7A4E0B;margin-left:4px}h2.s{font-size:14px;margin:18px 0 0;color:#7B1D1D}';
+    var head = '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>외출표 ' + md(a) + (a !== b ? '~' + md(b) : '') + '</title>'
+      + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&family=Noto+Serif+KR:wght@700&display=swap"><style>' + css + '</style></head><body>'
+      + '<div class="bar2"><button onclick="window.print()">인쇄하기</button><button onclick="window.close()">닫기</button></div>';
+    var stamp = '출력 ' + md(today()) + ' · 담당 ______';
+    function HD(title, sub, extra) { return '<div class="hd"><img src="' + LOGO + '" alt=""><h1 class="serif">' + title + '<small>' + sub + '</small></h1><div class="r">' + esc(br) + '<br>' + (extra || stamp) + '</div></div>'; }
+    function tl(occ, W, rowh, flagw) {
+      var lo = 24 * 60, hi = 0;
+      occ.forEach(function (o) { lo = Math.min(lo, Math.floor(toM(o.outS) / 60) * 60); hi = Math.max(hi, Math.ceil((toM(o.outE) + 20) / 60) * 60); });
+      if (hi - lo < 240) hi = Math.min(24 * 60, lo + 240);
+      var x = function (t) { return (toM(t) - lo) / (hi - lo) * W; };
+      var hrs = []; for (var h = lo; h <= hi; h += 60) hrs.push(h);
+      var axis = hrs.map(function (h) { return '<span style="left:' + ((h - lo) / (hi - lo) * W) + 'px">' + fromM(h) + '</span>'; }).join('');
+      var rows = occ.slice().sort(function (p, q) { return toM(p.outS) - toM(q.outS); }).map(function (o) {
+        var ax = x(o.outS), bx = x(o.outE), right = bx - ax <= flagw + 14, once = o.r.kind === 'once';
+        return '<div class="row" style="height:' + rowh + 'px"><div class="who"><b>' + esc(o.r.studentName) + '</b><span>' + esc(gradeShort(o.r.studentGrade)) + ' · ' + esc(o.r.academy) + '</span></div><div class="trk">'
+          + hrs.map(function (h) { return '<div class="g" style="left:' + ((h - lo) / (hi - lo) * W) + 'px"></div>'; }).join('')
+          + '<div class="bar" style="left:' + ax + 'px;width:' + (bx - ax) + 'px"></div><div class="st" style="left:' + ax + 'px"><i></i><span class="num">' + o.outS + '</span></div>'
+          + '<div class="fl' + (once ? ' o' : '') + (right ? ' rt' : '') + '" style="left:' + bx + 'px"><span>복귀</span><b class="num">' + o.outE + '</b><div class="ck"></div></div>'
+          + '<div class="wn" style="left:' + (right ? bx + flagw - 10 : bx + 10) + 'px">' + warn(o.outE) + ' 넘으면 미복귀</div></div></div>';
+      }).join('');
+      return '<div class="axis">' + axis + '</div>' + rows;
+    }
+    function checks(occ, compact) {
+      var ev = []; occ.forEach(function (o) { ev.push({ t: toM(o.outS), k: 'o', o: o }); ev.push({ t: toM(o.outE), k: 'r', o: o }); });
+      ev.sort(function (p, q) { return p.t - q.t || (p.k === 'o' ? -1 : 1); });
+      var last = null;
+      return ev.map(function (e) {
+        var h = Math.floor(e.t / 60), hdr = h !== last ? '<div class="hr">' + h + '시</div>' : ''; last = h;
+        var o = e.o;
+        if (e.k === 'o') return hdr + '<div class="ev o"><span class="t num">' + o.outS + '</span><span class="ic">나감</span><span class="nm"><b>' + esc(o.r.studentName) + '</b><small>' + esc(o.r.academy) + ' · ' + o.outE + ' 복귀</small></span><span class="x">' + (compact ? '' : '내보낸 사람') + '</span><span class="bx"></span></div>';
+        return hdr + '<div class="ev r"><span class="t num">' + o.outE + '</span><span class="ic">복귀</span><span class="nm"><b>' + esc(o.r.studentName) + '</b><small>' + esc(o.r.academy) + ' · <b style="color:#B91C1C;font-size:inherit">' + warn(o.outE) + '</b> 넘으면 미복귀</small></span><span class="x">실제 __:__</span><span class="bx"></span></div>';
+      }).join('');
+    }
+    var FOOT = '미복귀 기준 시각까지 복귀 체크가 없으면 연락하고 앱 [외출 관리]에서 처리해 주세요.';
     var body = '';
     if (mode === 'day') {
       days.forEach(function (ds) {
         var occ = occsOn(O.reqs, ds);
-        body += '<div class="pg">' + hd(mdDow(ds) + ' 외출표', '외출 ' + occ.length + '건 · 출력 ' + md(today())) + (occ.length
-          ? '<table><colgroup><col style="width:15%"><col style="width:9%"><col style="width:27%"><col style="width:10%"><col style="width:10%"><col style="width:12%"><col style="width:17%"></colgroup><tr><th>학생</th><th>학년</th><th>학원 · 장소</th><th>나감</th><th>돌아옴</th><th>실제 복귀</th><th>확인</th></tr>'
-            + occ.map(function (o) { return '<tr><td><b>' + esc(o.r.studentName) + '</b></td><td class="mu">' + esc(gradeShort(o.r.studentGrade)) + '</td><td>' + esc(o.r.academy) + (o.r.subject ? ' <span class="mu">' + esc(o.r.subject) + '</span>' : '') + (o.r.kind === 'once' ? ' <span class="kd o">하루</span>' : '') + '</td><td class="t">' + o.outS + '</td><td class="t">' + o.outE + '</td><td class="box"></td><td class="box"></td></tr>'; }).join('') + '</table>'
-          : '<div class="empty">이날은 승인된 외출이 없어요</div>') + '<div class="ft">실제 복귀 시각과 확인자 서명을 적어 주세요. 앱에서 [복귀 확인]을 누르면 기록이 남아요.</div></div>';
+        if (!occ.length) { body += '<div class="pg land">' + HD(mdDow(ds) + ' 외출 · 복귀 관리표', '') + '<div class="empty">이날은 승인된 외출이 없어요</div></div>'; return; }
+        if (occ.length <= 12) {
+          var rowh = Math.min(66, Math.floor(560 / occ.length));
+          body += '<div class="pg land">' + HD(mdDow(ds) + ' 외출 · 복귀 관리표', '외출 ' + occ.length + '명') + '<div class="wrap">'
+            + '<div class="sec lt"><h2>오늘 흐름<small>막대 끝 깃발 = 복귀 · 금색은 하루 외출</small></h2>' + tl(occ, 600 - 86, rowh, 76) + '</div>'
+            + '<div class="sec rtc"><h2>시각별 체크<small>위에서부터 한 줄씩</small></h2>' + checks(occ, true) + '</div></div>'
+            + '<div class="ft"><span>' + FOOT + '</span><span>MONO PLANNER</span></div></div>';
+        } else {
+          var rh = Math.min(76, Math.floor(930 / occ.length));
+          body += '<div class="pg p1"><span class="pn">1 / 2 · 한눈에 보기</span>' + HD(mdDow(ds) + ' 외출 타임라인', '외출 ' + occ.length + '명') + tl(occ, 794 - 84 - 108, rh, 92)
+            + '<div class="ft"><span>뒷장 체크표에서 시각마다 나감·복귀를 체크해요.</span><span>MONO PLANNER</span></div></div>';
+          body += '<div class="pg p2"><span class="pn">2 / 2 · 시각별 체크</span>' + HD(mdDow(ds) + ' 시간 순서 체크표', '위에서부터 한 줄씩') + '<div style="margin-top:8px">' + checks(occ, false) + '</div>'
+            + '<div class="ft"><span>' + FOOT + '</span><span>MONO PLANNER</span></div></div>';
+        }
       });
     } else {
       var by = {};
       days.forEach(function (ds) { occsOn(O.reqs, ds).forEach(function (o) { (by[o.r.studentUid] = by[o.r.studentUid] || { r: o.r, list: [] }).list.push({ d: ds, o: o }); }); });
       var ks = Object.keys(by).sort(function (x, y) { return (by[x].r.studentName || '').localeCompare(by[y].r.studentName || '', 'ko'); });
-      if (!ks.length) body = '<div class="pg">' + hd('학생별 외출 일정', md(a) + ' ~ ' + md(b)) + '<div class="empty">이 기간에는 승인된 외출이 없어요</div></div>';
+      if (!ks.length) body = '<div class="pg">' + HD('학생별 외출 일정', md(a) + ' ~ ' + md(b)) + '<div class="empty">이 기간에는 승인된 외출이 없어요</div></div>';
       ks.forEach(function (k) {
         var X = by[k];
         var regs = O.reqs.filter(function (r) { return r.studentUid === k && r.status === 'approved' && r.kind === 'regular'; });
-        body += '<div class="pg">' + hd(esc(X.r.studentName) + ' 학생 외출 일정', esc(gradeShort(X.r.studentGrade)) + ' · ' + md(a) + ' ~ ' + md(b))
-          + (regs.length ? '<table style="margin-bottom:14px"><tr><th style="width:30%">다니는 학원</th><th style="width:18%">요일</th><th>수업</th><th>외출</th></tr>' + regs.map(function (r) { return '<tr><td><b>' + esc(r.academy) + '</b>' + (r.subject ? '<br><span class="mu">' + esc(r.subject) + '</span>' : '') + '</td><td>' + esc(daysTxt(r)) + '</td><td class="t">' + esc(classTxt(r)) + '</td><td class="t">' + esc(outTxt(r)) + '</td></tr>'; }).join('') + '</table>' : '')
-          + '<table><colgroup><col style="width:20%"><col style="width:40%"><col style="width:20%"><col style="width:20%"></colgroup><tr><th>날짜</th><th>학원 · 장소</th><th>나감</th><th>돌아옴</th></tr>'
-          + X.list.map(function (x) { return '<tr><td><b>' + mdDow(x.d) + '</b></td><td>' + esc(x.o.r.academy) + (x.o.r.kind === 'once' ? ' <span class="kd o">하루</span>' : '') + '</td><td class="t">' + x.o.outS + '</td><td class="t">' + x.o.outE + '</td></tr>'; }).join('') + '</table>'
-          + '<div class="ft">외출 ' + X.list.length + '회 · 일정이 바뀌면 앱에서 다시 신청해 주세요.</div></div>';
+        body += '<div class="pg">' + HD(esc(X.r.studentName) + ' 학생 외출 일정', esc(gradeShort(X.r.studentGrade)) + ' · ' + md(a) + ' ~ ' + md(b), esc(br) === '' ? stamp : '출력 ' + md(today()))
+          + (regs.length ? '<h2 class="s">다니는 학원</h2><table class="stbl"><tr><th>학원</th><th>요일</th><th>수업</th><th>멘토즈에서 나감 → 복귀</th></tr>' + regs.map(function (r) { return '<tr><td><b>' + esc(r.academy) + '</b>' + (r.subject ? ' <span style="color:#7A6060;font-size:11px">' + esc(r.subject) + '</span>' : '') + '</td><td>' + esc(daysTxt(r)) + '</td><td class="num">' + esc(classTxt(r)) + '</td><td class="num"><b>' + esc(outTxt(r)) + '</b></td></tr>'; }).join('') + '</table>' : '')
+          + '<h2 class="s">날짜별 외출</h2><table class="stbl"><tr><th style="width:18%">날짜</th><th>학원 · 장소</th><th style="width:13%">나감</th><th style="width:15%">복귀</th><th style="width:22%">미복귀 기준</th></tr>'
+          + X.list.map(function (x) { return '<tr><td><b>' + mdDow(x.d) + '</b></td><td>' + esc(x.o.r.academy) + (x.o.r.kind === 'once' ? '<span class="kd">하루</span>' : '') + '</td><td class="num">' + x.o.outS + '</td><td class="num rt">' + x.o.outE + '</td><td class="num wv">' + warn(x.o.outE) + ' 넘으면 연락</td></tr>'; }).join('') + '</table>'
+          + '<div class="ft"><span>외출 ' + X.list.length + '회 · 복귀 시각을 꼭 지켜 주세요. 일정이 바뀌면 앱에서 다시 신청해 주세요.</span><span>' + esc(br) + '</span></div></div>';
       });
     }
     return head + body + '</body></html>';
