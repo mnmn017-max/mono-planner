@@ -740,8 +740,9 @@
       + '.sec h2{margin:0 0 6px;font-size:13px;display:flex;align-items:center;gap:8px;color:#7B1D1D}.sec h2 small{font-size:10px;color:#7A6060;font-weight:500}'
       + '.lt .who{width:86px}.lt .bar{top:28px}.lt .st{top:21px}.lt .st i{width:18px;height:18px}.lt .st span{font-size:9px}'
       + '.lt .fl{top:2px;padding:3px 7px 4px;min-width:76px}.lt .fl b{font-size:14px}.lt .fl span{font-size:8.5px}.lt .fl .ck{right:6px;top:6px;width:15px;height:15px}.lt .wn{top:50px;font-size:8.5px}.lt .axis{margin-left:86px}'
+      + '.lt.tight .fl{top:1px;padding:2px 7px 3px}.lt.tight .fl b{font-size:13px}.lt.tight .wn{top:43px}.lt.tight .bar{top:24px}.lt.tight .st{top:17px}'
       + '.rtc{border-left:1.5px dashed #D9CFC6;padding-left:18px}'
-      + '.rtc .ev{grid-template-columns:46px 30px 1fr 60px 16px;padding:3px 2px;font-size:10.5px}.rtc .ev .t{font-size:13.5px}.rtc .ev b{font-size:11.5px}.rtc .ev small{font-size:9px}'
+      + '.rtc .ev{grid-template-columns:46px 30px 1fr 60px 16px;padding:2px 2px;font-size:10.5px;min-height:22px}.rtc .ev .t{font-size:13.5px}.rtc .ev b{font-size:11.5px}.rtc .ev small{font-size:9px}'
       + '.rtc .ic{width:28px;height:19px;font-size:9.5px}.rtc .ev .x{font-size:9px;height:15px;line-height:19px}.rtc .hr{margin:3px 0 0;font-size:9px}.rtc .bx{width:14px;height:14px}'
       /* 2장 세트 */
       + '.p1 .who{width:108px}.p1 .bar{top:30px}.p1 .st{top:22px}.p1 .st i{width:22px;height:22px}.p1 .st span{font-size:10px;margin-top:1px}'
@@ -791,17 +792,20 @@
       days.forEach(function (ds) {
         var occ = occsOn(O.reqs, ds);
         if (!occ.length) { body += '<div class="pg land">' + HD(mdDow(ds) + ' 외출 · 복귀 관리표', '') + '<div class="empty">이날은 승인된 외출이 없어요</div></div>'; return; }
-        if (occ.length <= 12) {
-          var rowh = Math.min(66, Math.floor(560 / occ.length));
+        // 가로 한 장에 들어가는지 (체크표 줄 수 · 시간 구분선 수로 높이 어림) — 안 들어가면 앞뒤 2장
+        var hrsN = {}; occ.forEach(function (o) { hrsN[Math.floor(toM(o.outS) / 60)] = 1; hrsN[Math.floor(toM(o.outE) / 60)] = 1; });
+        var fits = occ.length * 2 * 22 + Object.keys(hrsN).length * 17 <= 590 && occ.length <= 11;
+        if (fits) {
+          var rowh = Math.min(66, Math.floor(580 / occ.length));
           body += '<div class="pg land">' + HD(mdDow(ds) + ' 외출 · 복귀 관리표', '외출 ' + occ.length + '명') + '<div class="wrap">'
-            + '<div class="sec lt"><h2>오늘 흐름<small>막대 끝 깃발 = 복귀 · 금색은 하루 외출</small></h2>' + tl(occ, 480, rowh, 76) + '</div>'
+            + '<div class="sec lt' + (rowh < 62 ? ' tight' : '') + '"><h2>오늘 흐름<small>막대 끝 깃발 = 복귀 · 금색은 하루 외출</small></h2>' + tl(occ, 480, rowh, 76) + '</div>'
             + '<div class="sec rtc"><h2>시각별 체크<small>위에서부터 한 줄씩</small></h2>' + checks(occ, true) + '</div></div>'
             + '<div class="ft"><span>' + FOOT + '</span><span>MONO PLANNER</span></div></div>';
         } else {
-          // 앞장: 타임라인 (한 장에 12명씩) · 뒷장: 체크표 (한 장에 26줄씩)
+          // 앞장: 타임라인 (한 장에 12명씩) · 뒷장: 체크표 (한 장에 22줄씩)
           var sorted = occ.slice().sort(function (p, q) { return toM(p.outS) - toM(q.outS); });
           var tlPages = []; for (var i = 0; i < sorted.length; i += 12) tlPages.push(sorted.slice(i, i + 12));
-          var rowsAll = checks(occ, false, true), ckPages = []; for (var j = 0; j < rowsAll.length; j += 26) ckPages.push(rowsAll.slice(j, j + 26));
+          var rowsAll = checks(occ, false, true), ckPages = []; for (var j = 0; j < rowsAll.length; j += 22) ckPages.push(rowsAll.slice(j, j + 22));
           var tot = tlPages.length + ckPages.length, n = 0;
           tlPages.forEach(function (grp) {
             n++;
