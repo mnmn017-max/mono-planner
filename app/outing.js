@@ -747,7 +747,7 @@
       /* 2장 세트 */
       + '.p1 .who{width:108px}.p1 .bar{top:30px}.p1 .st{top:22px}.p1 .st i{width:22px;height:22px}.p1 .st span{font-size:10px;margin-top:1px}'
       + '.p1 .fl{top:4px;padding:4px 8px 5px;min-width:92px}.p1 .fl b{font-size:16px}.p1 .fl span{font-size:9px}.p1 .fl .ck{right:7px;top:7px;width:18px;height:18px}.p1 .wn{top:56px;font-size:9.5px}.p1 .axis{margin:14px 0 0 108px}'
-      + '.p2 .ev{grid-template-columns:62px 34px 1fr 104px 22px;padding:6px 4px;font-size:12px}.p2 .ev .t{font-size:17px}.p2 .ev b{font-size:13.5px}.p2 .ev small{font-size:10.5px}.p2 .ic{width:32px;height:24px;font-size:10.5px}.p2 .ev .x{font-size:10.5px;height:20px;line-height:26px}.p2 .bx{width:18px;height:18px}'
+      + '.p2 .ev{grid-template-columns:62px 34px 1fr 104px 22px;padding:4px 4px;font-size:12px}.p2 .ev .t{font-size:17px}.p2 .ev b{font-size:13.5px}.p2 .ev small{font-size:10.5px}.p2 .ic{width:32px;height:24px;font-size:10.5px}.p2 .ev .x{font-size:10.5px;height:20px;line-height:26px}.p2 .bx{width:18px;height:18px}'
       + '.bar2{display:none}@media screen{body{background:#EDE8E0}.pg{margin:12px auto;box-shadow:0 4px 16px rgba(0,0,0,.12)}.bar2{display:flex;position:sticky;top:0;z-index:5;justify-content:center;gap:8px;padding:10px;background:#7B1D1D}.bar2 button{font:inherit;font-weight:700;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;background:#fff;color:#7B1D1D}}'
       /* 학생별 */
       + '.stbl{width:100%;border-collapse:collapse;margin-top:14px;font-size:12.5px}.stbl th{background:#7B1D1D;color:#fff;font-size:11px;text-align:left;padding:8px 7px}.stbl td{padding:10px 7px;border-bottom:1px solid #E5DAD2}.stbl .rt{color:#7B1D1D;font-weight:800;font-size:15px}.stbl .wv{color:#B91C1C;font-weight:700;font-size:11px}'
@@ -805,7 +805,9 @@
           // 앞장: 타임라인 (한 장에 12명씩) · 뒷장: 체크표 (한 장에 22줄씩)
           var sorted = occ.slice().sort(function (p, q) { return toM(p.outS) - toM(q.outS); });
           var tlPages = []; for (var i = 0; i < sorted.length; i += 12) tlPages.push(sorted.slice(i, i + 12));
-          var rowsAll = checks(occ, false, true), ckPages = []; for (var j = 0; j < rowsAll.length; j += 22) ckPages.push(rowsAll.slice(j, j + 22));
+          var rowsAll = checks(occ, false, true), ckPages = []; var cur = [], hgt = 0;
+          rowsAll.forEach(function (r) { var h = 36 + (r.indexOf('class="hr"') >= 0 ? 22 : 0); if (hgt + h > 900 && cur.length) { ckPages.push(cur); cur = []; hgt = 0; } cur.push(r); hgt += h; });
+          if (cur.length) ckPages.push(cur);
           var tot = tlPages.length + ckPages.length, n = 0;
           tlPages.forEach(function (grp) {
             n++;
