@@ -806,7 +806,7 @@
           var sorted = occ.slice().sort(function (p, q) { return toM(p.outS) - toM(q.outS); });
           var tlPages = []; for (var i = 0; i < sorted.length; i += 12) tlPages.push(sorted.slice(i, i + 12));
           var rowsAll = checks(occ, false, true), ckPages = []; var cur = [], hgt = 0;
-          rowsAll.forEach(function (r) { var h = 36 + (r.indexOf('class="hr"') >= 0 ? 22 : 0); if (hgt + h > 900 && cur.length) { ckPages.push(cur); cur = []; hgt = 0; } cur.push(r); hgt += h; });
+          rowsAll.forEach(function (r) { var h = 36 + (r.indexOf('class="hr"') >= 0 ? 22 : 0); if (hgt + h > 1030 && cur.length) { ckPages.push(cur); cur = []; hgt = 0; } cur.push(r); hgt += h; });
           if (cur.length) ckPages.push(cur);
           var tot = tlPages.length + ckPages.length, n = 0;
           tlPages.forEach(function (grp) {
