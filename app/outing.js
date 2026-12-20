@@ -773,16 +773,17 @@
       }).join('');
       return '<div class="axis">' + axis + '</div>' + rows;
     }
-    function checks(occ, compact) {
+    function checks(occ, compact, asList) {
       var ev = []; occ.forEach(function (o) { ev.push({ t: toM(o.outS), k: 'o', o: o }); ev.push({ t: toM(o.outE), k: 'r', o: o }); });
       ev.sort(function (p, q) { return p.t - q.t || (p.k === 'o' ? -1 : 1); });
       var last = null;
-      return ev.map(function (e) {
+      var rows = ev.map(function (e) {
         var h = Math.floor(e.t / 60), hdr = h !== last ? '<div class="hr">' + h + '시</div>' : ''; last = h;
         var o = e.o;
         if (e.k === 'o') return hdr + '<div class="ev o"><span class="t num">' + o.outS + '</span><span class="ic">나감</span><span class="nm"><b>' + esc(o.r.studentName) + '</b><small>' + esc(o.r.academy) + ' · ' + o.outE + ' 복귀</small></span><span class="x">' + (compact ? '' : '내보낸 사람') + '</span><span class="bx"></span></div>';
         return hdr + '<div class="ev r"><span class="t num">' + o.outE + '</span><span class="ic">복귀</span><span class="nm"><b>' + esc(o.r.studentName) + '</b><small>' + esc(o.r.academy) + ' · <b style="color:#B91C1C;font-size:inherit">' + warn(o.outE) + '</b> 넘으면 미복귀</small></span><span class="x">실제 __:__</span><span class="bx"></span></div>';
-      }).join('');
+      });
+      return asList ? rows : rows.join('');
     }
     var FOOT = '미복귀 기준 시각까지 복귀 체크가 없으면 연락하고 앱 [외출 관리]에서 처리해 주세요.';
     var body = '';
@@ -793,15 +794,25 @@
         if (occ.length <= 12) {
           var rowh = Math.min(66, Math.floor(560 / occ.length));
           body += '<div class="pg land">' + HD(mdDow(ds) + ' 외출 · 복귀 관리표', '외출 ' + occ.length + '명') + '<div class="wrap">'
-            + '<div class="sec lt"><h2>오늘 흐름<small>막대 끝 깃발 = 복귀 · 금색은 하루 외출</small></h2>' + tl(occ, 600 - 86, rowh, 76) + '</div>'
+            + '<div class="sec lt"><h2>오늘 흐름<small>막대 끝 깃발 = 복귀 · 금색은 하루 외출</small></h2>' + tl(occ, 480, rowh, 76) + '</div>'
             + '<div class="sec rtc"><h2>시각별 체크<small>위에서부터 한 줄씩</small></h2>' + checks(occ, true) + '</div></div>'
             + '<div class="ft"><span>' + FOOT + '</span><span>MONO PLANNER</span></div></div>';
         } else {
-          var rh = Math.min(76, Math.floor(930 / occ.length));
-          body += '<div class="pg p1"><span class="pn">1 / 2 · 한눈에 보기</span>' + HD(mdDow(ds) + ' 외출 타임라인', '외출 ' + occ.length + '명') + tl(occ, 794 - 84 - 108, rh, 92)
-            + '<div class="ft"><span>뒷장 체크표에서 시각마다 나감·복귀를 체크해요.</span><span>MONO PLANNER</span></div></div>';
-          body += '<div class="pg p2"><span class="pn">2 / 2 · 시각별 체크</span>' + HD(mdDow(ds) + ' 시간 순서 체크표', '위에서부터 한 줄씩') + '<div style="margin-top:8px">' + checks(occ, false) + '</div>'
-            + '<div class="ft"><span>' + FOOT + '</span><span>MONO PLANNER</span></div></div>';
+          // 앞장: 타임라인 (한 장에 12명씩) · 뒷장: 체크표 (한 장에 26줄씩)
+          var sorted = occ.slice().sort(function (p, q) { return toM(p.outS) - toM(q.outS); });
+          var tlPages = []; for (var i = 0; i < sorted.length; i += 12) tlPages.push(sorted.slice(i, i + 12));
+          var rowsAll = checks(occ, false, true), ckPages = []; for (var j = 0; j < rowsAll.length; j += 26) ckPages.push(rowsAll.slice(j, j + 26));
+          var tot = tlPages.length + ckPages.length, n = 0;
+          tlPages.forEach(function (grp) {
+            n++;
+            body += '<div class="pg p1"><span class="pn">' + n + ' / ' + tot + ' · 한눈에 보기</span>' + HD(mdDow(ds) + ' 외출 타임라인', '외출 ' + occ.length + '명' + (tlPages.length > 1 ? ' · ' + (tlPages.indexOf(grp) + 1) + '/' + tlPages.length : '')) + tl(grp, 794 - 84 - 108, 74, 92)
+              + '<div class="ft"><span>체크표에서 시각마다 나감·복귀를 체크해요.</span><span>MONO PLANNER</span></div></div>';
+          });
+          ckPages.forEach(function (rs) {
+            n++;
+            body += '<div class="pg p2"><span class="pn">' + n + ' / ' + tot + ' · 시각별 체크</span>' + HD(mdDow(ds) + ' 시간 순서 체크표', '위에서부터 한 줄씩') + '<div style="margin-top:8px">' + rs.join('') + '</div>'
+              + '<div class="ft"><span>' + FOOT + '</span><span>MONO PLANNER</span></div></div>';
+          });
         }
       });
     } else {
