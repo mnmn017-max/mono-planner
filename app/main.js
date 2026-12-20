@@ -10126,6 +10126,7 @@ window.renderTeacher=function(i){
 
 // 데이터가 실제로 바뀌는 조작(성적 저장, 학생 추가, 시험 생성 등)을 하고 나면
 // 그 탭의 캐시는 즉시 무효화해서, 다음에 봤을 때 오래된 화면이 보이지 않게 함
+window.invalidateTeacherTabCache=function(i){ return invalidateTeacherTabCache(i); };
 function invalidateTeacherTabCache(idx){
   if ((idx == null || idx === 7) && window.EXH && EXH.invalidate) EXH.invalidate();
   if (idx == null) { _teacherTabCache = {}; return; }
@@ -12896,7 +12897,7 @@ function buildTNotice(){
           var totalCount = n.target==='all' ? students.length : 1;
           var readPct = totalCount > 0 ? Math.round(readCount/totalCount*100) : 0;
           var content = (n.content||'').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-          var target = n.target==='all'?'전체 학생':n.target;
+          var target = n.target==='all'?('전체 학생'+(n.parents?' · 학부모':'')):n.target==='__parents'?'학부모 전체':n.target;
           return '<div class="card" style="padding:14px;border-left:3px solid var(--burg);">'
             +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px;">'
             +'<div style="flex:1;min-width:0;">'

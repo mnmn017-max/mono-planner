@@ -45,7 +45,7 @@ service cloud.firestore {
         || (signedIn() && userId == uid() && onlyChanges([
               'name', 'school', 'grade', 'univ', 'dept', 'goal', 'univLogo',
               'fcmToken', 'fcmTokenUpdatedAt', 'subjects',
-              'plannerStreak', 'plannerStreakLastDate', 'avatar']));
+              'plannerStreak', 'plannerStreakLastDate', 'avatar', 'notifPrefs', 'parentFeedSeenAt']));
       allow delete: if false; // 마스터만 (위 공통 규칙)
     }
 
@@ -241,6 +241,17 @@ service cloud.firestore {
       allow update: if isStaff()
         || (owns('studentUid') && onlyChanges(['returnedAt', 'returnedBy', 'returnedByName']) && request.resource.data.returnedBy == 'student');
       allow delete: if isStaff();
+    }
+
+    // 학부모–선생님 채팅 (학생 채팅과 따로). 방 id = 학부모 uid
+    match /parentChats/{pid} {
+      allow read, create, update: if isStaff() || (signedIn() && uid() == pid);
+      allow delete: if isStaff();
+      match /messages/{msgId} {
+        allow read: if isStaff() || (signedIn() && uid() == pid);
+        allow create: if (isStaff() || (signedIn() && uid() == pid)) && request.resource.data.senderUid == uid();
+        allow update, delete: if isStaff();
+      }
     }
 
     // ---------- 채팅 ----------

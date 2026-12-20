@@ -66,6 +66,15 @@
   function blockKey(kind, academy) { return kind + '|' + String(academy || '').replace(/\s+/g, '').toLowerCase(); }
   function hist(what) { var p = me().profile || {}; return { at: Date.now(), what: what, by: p.name || '', role: p.role || '' }; }
   function push(uids, title, body) { try { if (uids && uids.length) F().push(uids, title, body, { type: 'outing' }); } catch (e) { } }
+  /* 학부모 알림 설정(notifPrefs.outing)을 지키며 학생+학부모 uid 목록 */
+  function withParents(uid) {
+    var f = F();
+    return studentDoc(uid).then(function (u) {
+      var ps = u.parents || []; if (!ps.length) return [uid];
+      return Promise.all(ps.map(function (p) { return f.getDoc(f.doc(f.db, 'users', p)).then(function (d) { return d.exists() && (((d.data().notifPrefs || {}).outing) !== false) ? p : null; }).catch(function () { return null; }); }))
+        .then(function (ok) { return [uid].concat(ok.filter(Boolean)); });
+    });
+  }
   function studentDoc(uid) { var f = F(); return f.getDoc(f.doc(f.db, 'users', uid)).then(function (d) { return d.exists() ? d.data() : {}; }).catch(function () { return {}; }); }
   function staffUids() {
     var f = F(), br = me().branch;
@@ -447,7 +456,7 @@
       history: [hist('선생님이 대신 등록·승인')], createdAt: f.serverTimestamp(), updatedAt: f.serverTimestamp()
     });
     return f.addDoc(f.collection(f.db, 'outingRequests'), doc).then(function () {
-      studentDoc(opts.studentUid).then(function (u) { push([opts.studentUid].concat(u.parents || []), '학원·외출 일정이 등록됐어요', data.academy + ' · ' + (data.kind === 'once' ? mdDow(data.date) : daysTxt(data)) + ' ' + outTxt(data)); });
+      withParents(opts.studentUid).then(function (us) { push(us, '학원·외출 일정이 등록됐어요', data.academy + ' · ' + (data.kind === 'once' ? mdDow(data.date) : daysTxt(data)) + ' ' + outTxt(data)); });
       return '등록하고 승인했어요';
     });
   }
@@ -502,7 +511,7 @@
       if ($('#ogr-copy')) $('#ogr-copy').onclick = function () { slots.forEach(function (x, i) { x.outS = slots[0].outS; x.outE = slots[0].outE; var a = ov.querySelector('#ogr-s' + i), b = ov.querySelector('#ogr-e' + i); if (a) a.value = x.outS; if (b) b.value = x.outE; }); miss(); };
       if ($('#ogr-mode')) $('#ogr-mode').addEventListener('change', function () { ov.querySelectorAll('#ogr-mode label').forEach(function (l) { l.classList.toggle('on', l.querySelector('input').checked); }); });
       var f = F(), m = me(), p = m.profile || {}, ref = f.doc(f.db, 'outingRequests', r.id);
-      function done(msg, notify) { closeModal(); toast(msg); if (notify) studentDoc(r.studentUid).then(function (u) { push(notify.parents ? [r.studentUid].concat(u.parents || []) : [r.studentUid], notify.t, notify.b); }); }
+      function done(msg, notify) { closeModal(); toast(msg); if (notify) (notify.parents ? withParents(r.studentUid) : Promise.resolve([r.studentUid])).then(function (us) { push(us, notify.t, notify.b); }); }
       function fail(e) { var el = $('#ogr-err'); if (el) el.textContent = '저장하지 못했어요: ' + (e.message || e); }
       if ($('#ogr-ok')) $('#ogr-ok').onclick = function () {
         for (var i = 0; i < slots.length; i++) if (!slots[i].outS || !slots[i].outE || toM(slots[i].outE) <= toM(slots[i].outS)) { $('#ogr-err').textContent = '외출 시간을 확인해 주세요.'; return; }

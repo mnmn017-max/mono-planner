@@ -44,6 +44,8 @@
     out: '<path d="M14 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h9"/>',
     user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.3-3.3 4-5 7-5s5.7 1.7 7 5"/>',
     chev: '<path d="m9 6 6 6-6 6"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2.2 2.2 0 0 0 4 0"/>',
+    send: '<path d="M4 12 20 4l-6 16-2.5-6.5z"/>',
     walk: '<circle cx="13" cy="4.5" r="1.6"/><path d="m9.5 21 2.2-6.2 2.8 2.4V21M11.7 14.8l.8-5.3-3.2 1.6-1 3M12.5 9.5l2.3 2.6 3 .7"/>'
   };
   function ico(n, sz) { return '<svg width="' + (sz || 20) + '" height="' + (sz || 20) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[n] + '</svg>'; }
@@ -118,6 +120,19 @@
       '.pa-tt .tm{width:96px;flex:none;color:var(--tx3);font-variant-numeric:tabular-nums}.pa-tt.now{color:var(--burg);font-weight:700}.pa-tt.now .tm{color:var(--burg)}',
       '.pa-sheet{position:fixed;inset:0;z-index:40;background:rgba(26,16,16,.38);display:flex;align-items:flex-end;justify-content:center}',
       '.pa-sheet>div{background:var(--surface);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:80vh;overflow:auto}',
+      '.pa-bell{position:relative}.pa-dot2{position:absolute;top:6px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 0 2px var(--surface)}',
+      '.pa-chat{display:flex;flex-direction:column;padding-bottom:12px}',
+      '.pa-msgs{display:flex;flex-direction:column;gap:6px;min-height:280px;max-height:calc(100dvh - 330px);overflow-y:auto;background:var(--bg);border-radius:12px;padding:12px}',
+      '.pa-chatin{display:flex;gap:8px;margin-top:10px}.pa-chatin .pa-in{height:46px;min-height:46px;padding:12px;resize:none;flex:1;min-width:0}.pa-chatin .pa-b{width:48px;height:46px;flex:none;display:flex;align-items:center;justify-content:center}',
+      '.pa-feed{display:flex;gap:10px;align-items:flex-start;width:100%;padding:12px 4px;border:none;border-top:1px solid var(--border);background:none;font:inherit;text-align:left;cursor:pointer;color:var(--tx1)}',
+      '.pa-feed .ic{width:34px;height:34px;border-radius:10px;background:var(--surface2);color:var(--tx3);display:flex;align-items:center;justify-content:center;flex:none}',
+      '.pa-feed.new .ic{background:var(--burg-l);color:var(--burg)}.pa-feed .t{flex:1;min-width:0}.pa-feed b{font-size:13.5px;display:block}.pa-feed small{display:block;font-size:12px;color:var(--tx3);margin-top:2px;line-height:1.45}',
+      '.pa-feed .when{font-size:11px;color:var(--tx4);white-space:nowrap}.pa-feed.new b:after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--red);margin-left:6px;vertical-align:middle}',
+      '.pa-pref{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--border);cursor:pointer;position:relative}.pa-pref:first-of-type{border-top:none}',
+      '.pa-pref .t{flex:1;font-size:14px}.pa-pref small{display:block;font-size:11.5px;color:var(--tx3);margin-top:1px}',
+      '.pa-pref input{position:absolute;opacity:0;width:1px;height:1px}.pa-pref i{width:44px;height:26px;border-radius:13px;background:var(--surface3);position:relative;flex:none;transition:.2s}',
+      '.pa-pref i:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:.2s}',
+      '.pa-pref input:checked+i{background:var(--burg)}.pa-pref input:checked+i:after{left:21px}.pa-pref input:focus-visible+i{outline:2px solid var(--gold);outline-offset:2px}',
       '.pa-ask{box-shadow:0 0 0 1.5px #D9B25E,0 10px 24px -14px rgba(150,100,20,.5)}',
       '.pa-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}',
       '.pa-b{height:44px;border-radius:12px;border:none;background:var(--surface3);color:var(--tx1);font:inherit;font-size:14px;font-weight:700;cursor:pointer}',
@@ -293,6 +308,7 @@
     return '<div class="pa-wrap"><header class="pa-top">'
       + '<img class="pa-logo" src="/assets/hv2/mentors-logo.png" alt="멘토즈"/><span class="pa-brand">학부모</span>'
       + (ch ? '<button class="pa-kid" type="button" ' + (many ? 'data-act="kids"' : 'disabled') + ' aria-label="자녀 선택"><i>' + esc(ch.name.slice(0, 1)) + '</i>' + esc(ch.name) + (many ? ico('chev', 14) : '') + '</button>' : '<span style="margin-left:auto"></span>')
+      + (ch ? '<button class="pa-ibtn pa-bell" type="button" data-act="feed" aria-label="알림' + (feedUnread() ? ' ' + feedUnread() + '개' : '') + '">' + ico('bell', 18) + (feedUnread() ? '<i class="pa-dot2"></i>' : '') + '</button>' : '')
       + '<button class="pa-ibtn" id="pa-refresh" type="button" data-act="refresh" aria-label="새로고침">' + ico('refresh', 17) + '</button>'
       + '</header><main class="pa-col">' + body + '</main></div>'
       + '<nav class="pa-nav" aria-label="학부모 메뉴"><div>' + tabs.map(function (t) {
@@ -408,13 +424,96 @@
   }
 
   function vTalk() {
-    var cs = P.data.comments || [];
-    var out = '<section class="pa-card"><div class="pa-h">' + ico('msg', 17) + '<b>선생님 소통</b></div><div class="pa-note">선생님과 나누는 학부모 채팅은 곧 열려요. 지금은 담당 선생님이 남긴 코멘트를 볼 수 있어요.</div></section>';
+    var sub = P.tsub || 'chat', cs = P.data.comments || [], ns = P.data.notices || [];
+    var out = '<div class="pa-seg"><button type="button" data-tsub="chat" class="' + (sub === 'chat' ? 'on' : '') + '">선생님 채팅' + (P.room && P.room.unreadParent ? ' · ' + P.room.unreadParent : '') + '</button><button type="button" data-tsub="com" class="' + (sub === 'com' ? 'on' : '') + '">멘토 코멘트</button><button type="button" data-tsub="notice" class="' + (sub === 'notice' ? 'on' : '') + '">공지</button></div>';
+    if (sub === 'chat') {
+      return out + '<section class="pa-card pa-chat"><div class="pa-note" style="margin-bottom:8px">멘토즈 선생님들과 나누는 학부모 전용 대화예요. 자녀의 채팅과는 따로 보관돼요.</div><div class="pa-msgs" id="pa-msgs">' + (P.msgs ? (P.msgs.length ? window.MP_PCHAT.msgsHtml(P.msgs, 'parent') : '<div class="pa-empty">궁금한 점을 편하게 남겨 주세요.<br>선생님이 확인하고 답해 드려요.</div>') : '<div class="pa-empty">불러오는 중…</div>') + '</div>'
+        + '<div class="pa-chatin"><textarea id="pa-text" class="pa-in" placeholder="선생님께 보낼 메시지" aria-label="메시지">' + esc(P.draft || '') + '</textarea><button type="button" class="pa-b pri" data-act="send" aria-label="보내기">' + ico('send', 18) + '</button></div></section>';
+    }
+    if (sub === 'notice') return out + (ns.length ? ns.map(function (n) {
+      return '<section class="pa-card"><div class="pa-h" style="margin-bottom:6px"><b>' + esc(n.title) + '</b><span class="r">' + ago(n.createdAt) + '</span></div><div class="pa-note" style="color:var(--tx2);white-space:pre-wrap;font-size:13.5px">' + esc(n.content) + '</div><div class="pa-note" style="margin-top:6px">' + esc(n.senderName) + '</div></section>';
+    }).join('') : '<section class="pa-card"><div class="pa-empty">학부모 공지가 아직 없어요</div></section>');
     out += cs.length ? cs.map(function (c) {
-      return '<section class="pa-card"><div class="pa-com"><div class="pa-av">' + esc((c.teacherName || '선').slice(0, 1)) + '</div><div style="flex:1;min-width:0"><div class="pa-h" style="margin:0"><b style="font-size:13.5px">' + esc(c.teacherName) + ' 선생님</b><span class="r">' + ago(c.createdAt) + '</span></div><p>' + esc(c.content) + '</p></div></div></section>';
+      return '<section class="pa-card"><div class="pa-com"><div class="pa-av">' + esc((c.teacherName || '선').slice(0, 1)) + '</div><div style="flex:1;min-width:0"><div class="pa-h" style="margin:0"><b style="font-size:13.5px">' + esc(/님$/.test(c.teacherName || '') ? c.teacherName : (c.teacherName || '') + ' 선생님') + '</b><span class="r">' + ago(c.createdAt) + '</span></div><p>' + esc(c.content) + '</p></div></div></section>';
     }).join('') : '<section class="pa-card"><div class="pa-empty">아직 받은 코멘트가 없어요</div></section>';
     return out;
   }
+
+  /* ---------- 학부모 채팅 ---------- */
+  function chatListen() {
+    var f = window.MP_FB, uid = f.me().uid; if (!uid || P.chatUnsub) return;
+    try { window.MP_PCHAT.css(); } catch (e) { }
+    P.chatUnsub = f.onSnapshot(f.doc(f.db, 'parentChats', uid), function (d) { P.room = d.exists() ? d.data() : null; if (P.tab === 'talk' && P.tsub !== 'com' && P.tsub !== 'notice') markRead(); paintBell(); }, function () { });
+    P.msgUnsub = f.onSnapshot(f.query(f.collection(f.db, 'parentChats', uid, 'messages'), f.orderBy('at', 'asc')), function (s) {
+      P.msgs = s.docs.map(function (d) { return d.data(); });
+      var box = document.getElementById('pa-msgs');
+      if (box) { box.innerHTML = P.msgs.length ? window.MP_PCHAT.msgsHtml(P.msgs, 'parent') : '<div class="pa-empty">궁금한 점을 편하게 남겨 주세요.<br>선생님이 확인하고 답해 드려요.</div>'; box.scrollTop = box.scrollHeight; }
+      if (P.tab === 'talk' && (P.tsub || 'chat') === 'chat') markRead();
+    }, function () { });
+  }
+  function markRead() { var f = window.MP_FB; if (P.room && P.room.unreadParent) f.updateDoc(f.doc(f.db, 'parentChats', f.me().uid), { unreadParent: 0 }).catch(function () { }); }
+  function chatSend() {
+    var ta = document.getElementById('pa-text'); if (!ta || !ta.value.trim()) return;
+    var d = P.data, v = ta.value, b = document.querySelector('[data-act="send"]'); if (b) b.disabled = true;
+    window.MP_PCHAT.sendMsg(window.MP_FB.me().uid, v, { unreadStaff: (P.room && P.room.unreadStaff) || 0, childNames: (d.children || []).map(function (c) { return c.name; }), branch: d.me && d.me.branch })
+      .then(function () { P.draft = ''; var t2 = document.getElementById('pa-text'); if (t2) { t2.value = ''; t2.focus(); } if (b) b.disabled = false; }, function (e) { if (b) b.disabled = false; alert('보내지 못했어요: ' + e.message); });
+  }
+
+  /* ---------- 알림함 ---------- */
+  var FEED_ICON = { outing: 'walk', points: 'star', comment: 'msg', grade: 'chart', notice: 'bell', chat: 'msg' };
+  function feedItems() {
+    var d = P.data; if (!d || !d.child) return [];
+    var it = [], nm = d.child.name;
+    (d.notices || []).forEach(function (n) { it.push({ k: 'notice', at: n.createdAt, t: '공지 · ' + n.title, b: n.content, tab: 'talk', sub: 'notice' }); });
+    (d.comments || []).forEach(function (c) { it.push({ k: 'comment', at: c.createdAt, t: '멘토 코멘트 · ' + c.teacherName, b: c.content, tab: 'talk', sub: 'com' }); });
+    (d.points || []).forEach(function (x) { it.push({ k: 'points', at: x.createdAt, t: (x.type === 'minus' ? '벌점 ' : '상점 ') + Math.abs(x.points) + '점', b: String(x.reason).replace(/\s*\(자동\)\s*$/, ''), tab: 'grade', sub: 'points' }); });
+    (d.grades || []).forEach(function (g) { it.push({ k: 'grade', at: g.createdAt, t: '새 성적 · ' + (g.examName || '시험'), b: nm + ' 학생 성적이 올라왔어요', tab: 'grade', sub: 'exam' }); });
+    (d.outings || []).forEach(function (o) {
+      var w = o.status === 'approved' ? '승인됐어요' : o.status === 'rejected' ? '반려됐어요' : o.status === 'parent' ? '확인이 필요해요' : o.status === 'pending' ? '선생님이 확인 중이에요' : o.status === 'ended' ? '종료됐어요' : '';
+      if (w) it.push({ k: 'outing', at: o.updatedAt || o.createdAt, t: '외출 · ' + o.academy, b: w + (o.status === 'rejected' && o.reject ? ' — ' + o.reject.reason : ''), tab: o.status === 'parent' ? 'home' : 'more' });
+    });
+    if (P.room && P.room.lastRole === 'staff' && P.room.lastAt) it.push({ k: 'chat', at: P.room.lastAt, t: '선생님 메시지', b: P.room.lastText || '', tab: 'talk', sub: 'chat' });
+    var cut = Date.now() - 30 * 864e5;
+    return it.filter(function (x) { return x.at && x.at > cut; }).sort(function (a, b) { return b.at - a.at; }).slice(0, 50);
+  }
+  function seenAt() { return Math.max((P.data && P.data.me && P.data.me.feedSeenAt) || 0, P.seenLocal || 0); }
+  function feedUnread() { var s0 = seenAt(); return feedItems().filter(function (x) { return x.at > s0; }).length; }
+  function paintBell() { var b = document.querySelector('.pa-bell'); if (!b) return; var n = feedUnread(); var dot = b.querySelector('.pa-dot2'); if (n && !dot) b.insertAdjacentHTML('beforeend', '<i class="pa-dot2"></i>'); if (!n && dot) dot.remove(); }
+  function feedSheet() {
+    var items = feedItems(), s0 = seenAt();
+    var sh = document.createElement('div'); sh.className = 'pa-sheet';
+    sh.innerHTML = '<div role="dialog" aria-label="알림"><div class="pa-h"><b>알림</b><span class="r"><button type="button" class="pa-ibtn" data-x aria-label="닫기">✕</button></span></div>'
+      + (items.length ? items.map(function (x, i) {
+        return '<button type="button" class="pa-feed' + (x.at > s0 ? ' new' : '') + '" data-i="' + i + '"><span class="ic">' + ico(FEED_ICON[x.k] || 'bell', 17) + '</span><span class="t"><b>' + esc(x.t) + '</b><small>' + esc(String(x.b || '').slice(0, 90)) + '</small></span><span class="when">' + ago(x.at) + '</span></button>';
+      }).join('') : '<div class="pa-empty">최근 30일 동안 새 알림이 없어요</div>')
+      + '<div class="pa-note" style="text-align:center;margin-top:10px">받을 알림은 더보기 › 알림 설정에서 고를 수 있어요</div></div>';
+    sh.addEventListener('click', function (e) {
+      if (e.target === sh || e.target.closest('[data-x]')) { sh.remove(); return; }
+      var b = e.target.closest('[data-i]'); if (!b) return;
+      var x = items[+b.getAttribute('data-i')]; sh.remove();
+      P.tab = x.tab; if (x.tab === 'grade') P.gsub = x.sub; if (x.tab === 'talk') P.tsub = x.sub; render(); window.scrollTo(0, 0);
+    });
+    document.body.appendChild(sh);
+    P.seenLocal = Date.now();
+    var f = window.MP_FB; f.updateDoc(f.doc(f.db, 'users', f.me().uid), { parentFeedSeenAt: P.seenLocal }).catch(function () { });
+    paintBell();
+  }
+
+  /* ---------- 알림 설정 ---------- */
+  var PREF_LBL = [['outing', '학원 · 외출', '신청 확인 요청, 승인·반려, 미복귀'], ['points', '상벌점', '선생님이 상점·벌점을 줄 때'], ['comment', '멘토 코멘트', '학부모 공개 코멘트가 올라올 때'], ['grade', '성적', '새 시험 성적이 올라올 때'], ['notice', '학부모 공지', '멘토즈 공지'], ['chat', '선생님 채팅', '선생님이 메시지를 보낼 때']];
+  function prefsCard() {
+    var pr = (P.data.me && P.data.me.notifPrefs) || {};
+    return '<section class="pa-card"><div class="pa-h">' + ico('bell', 17) + '<b>알림 설정</b><span class="r">휴대폰 푸시</span></div>' + PREF_LBL.map(function (x) {
+      var on = pr[x[0]] !== false;
+      return '<label class="pa-pref"><span class="t">' + x[1] + '<small>' + x[2] + '</small></span><input type="checkbox" role="switch" data-pref="' + x[0] + '"' + (on ? ' checked' : '') + '><i aria-hidden="true"></i></label>';
+    }).join('') + '<div class="pa-note" style="margin-top:8px">푸시를 받으려면 앱을 홈 화면에 추가하고 알림을 허용해 주세요.</div></section>';
+  }
+  document.addEventListener('change', function (e) {
+    var i = e.target.closest && e.target.closest('[data-pref]'); if (!i) return;
+    var pr = Object.assign({}, (P.data.me && P.data.me.notifPrefs) || {}); pr[i.getAttribute('data-pref')] = i.checked;
+    P.data.me.notifPrefs = pr;
+    var f = window.MP_FB; f.updateDoc(f.doc(f.db, 'users', f.me().uid), { notifPrefs: pr }).catch(function (er) { alert('저장하지 못했어요: ' + er.message); });
+  });
 
   function vMore() {
     var d = P.data, bl = d.timetable || (window.MPC && window.MPC.TT_DEFAULT) || [], cur = currentBlock();
@@ -422,6 +521,7 @@
     var out = outingSection() + '<section class="pa-card"><div class="pa-h">' + ico('cal', 17) + '<b>관리반 하루 시간표</b></div>'
       + (bl.length ? bl.map(function (b) { var on = cur && cur.s === b.s; return '<div class="pa-tt' + (on ? ' now' : '') + '"><span class="tm">' + esc(b.s) + ' – ' + esc(b.e) + '</span><span>' + esc(b.label) + (on ? ' · 지금' : '') + '</span></div>'; }).join('') : '<div class="pa-empty">시간표가 없어요</div>')
       + '</section>';
+    out += prefsCard();
     out += '<section class="pa-card" style="padding-top:6px;padding-bottom:6px">'
       + ((d.children || []).length > 1 ? '<button type="button" class="pa-btn" data-act="kids">' + ico('user', 19) + '자녀 바꾸기' + ico('chev', 16) + '</button>' : '')
       + '<button type="button" class="pa-btn" data-act="logout">' + ico('out', 19) + '로그아웃' + ico('chev', 16) + '</button></section>';
@@ -441,7 +541,9 @@
     var body;
     if (!P.data || !P.data.child) body = vEmpty();
     else body = ({ home: vHome, study: vStudy, grade: vGrade, talk: vTalk, more: vMore }[P.tab] || vHome)();
+    var ta = document.getElementById('pa-text'); if (ta) P.draft = ta.value;
     el.innerHTML = shell(body);
+    var box = document.getElementById('pa-msgs'); if (box) { box.scrollTop = box.scrollHeight; markRead(); }
   }
 
   function kidsSheet() {
@@ -459,12 +561,13 @@
   }
 
   function onClick(e) {
-    var t = e.target.closest('[data-tab],[data-act],[data-wk],[data-day],[data-gsub]');
+    var t = e.target.closest('[data-tab],[data-act],[data-wk],[data-day],[data-gsub],[data-tsub]');
     if (!t || !document.getElementById('screen-parent').contains(t)) return;
     if (t.hasAttribute('data-tab')) { P.tab = t.getAttribute('data-tab'); if (t.getAttribute('data-sub')) P.gsub = t.getAttribute('data-sub'); render(); window.scrollTo(0, 0); load(false); return; }
     if (t.hasAttribute('data-wk')) { P.wk = +t.getAttribute('data-wk'); P.day = addDays(weekStart(P.data.today), -7 * P.wk); if (P.day > P.data.today) P.day = P.data.today; if (!P.wk) P.day = P.data.today; render(); return; }
     if (t.hasAttribute('data-day')) { P.day = t.getAttribute('data-day'); render(); return; }
     if (t.hasAttribute('data-gsub')) { P.gsub = t.getAttribute('data-gsub'); render(); return; }
+    if (t.hasAttribute('data-tsub')) { P.tsub = t.getAttribute('data-tsub'); render(); return; }
     var a = t.getAttribute('data-act');
     var card = t.closest('.pa-ask');
     if (card && (a === 'ok' || a === 'no')) {
@@ -476,11 +579,14 @@
       return;
     }
     if (a === 'onew') { outingForm(); return; }
+    if (a === 'send') { chatSend(); return; }
+    if (a === 'feed') { feedSheet(); return; }
     if (a === 'refresh') { P.err = null; load(true); }
     else if (a === 'kids') kidsSheet();
     else if (a === 'logout') { if (window.doLogout) window.doLogout(); P.data = null; P.child = null; }
   }
 
+  document.addEventListener('keydown', function (e) { if (e.target && e.target.id === 'pa-text' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); chatSend(); } });
   var bound = false;
   window.MP_PARENT = {
     start: function () {
@@ -488,7 +594,9 @@
       if (!bound) { document.addEventListener('click', onClick); bound = true;
         document.addEventListener('visibilitychange', function () { var s = document.getElementById('screen-parent'); if (!document.hidden && s && s.classList.contains('active')) load(false); }); }
       try { P.child = localStorage.getItem('mp_pa_child') || null; } catch (e) { }
-      P.tab = 'home'; P.data = null; P.err = null; P.day = null; P.wk = 0;
+      P.tab = 'home'; P.data = null; P.err = null; P.day = null; P.wk = 0; P.msgs = null;
+      if (P.chatUnsub) { try { P.chatUnsub(); P.msgUnsub(); } catch (e) { } P.chatUnsub = null; }
+      (function wait(n) { if (window.MP_PCHAT && window.MP_FB.me().uid) chatListen(); else if (n < 80) setTimeout(function () { wait(n + 1); }, 100); })(0);
       render(); load(true);
     }
   };

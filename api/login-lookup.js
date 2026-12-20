@@ -83,7 +83,7 @@ async function parentData(body, res) {
     if (!child) return res.status(200).json({ children: [], child: null });
     const c = child.uid;
     const from = kstDate(-41); // 6주
-    const [todoS, planS, comS, ptS, grS, wrS, ttS, orS] = await Promise.all([
+    const [todoS, planS, comS, ptS, grS, wrS, ttS, orS, ntS] = await Promise.all([
       db.collection("todos").where("uid", "==", c).select("date", "title", "subject", "status", "studyTime", "timerAccumMs", "timerAccum", "timerStartedAtMs", "timerRunning").get(),
       db.collection("planners").where("uid", "==", c).select("date", "submittedAt").get(),
       db.collection("comments").where("studentUid", "==", c).get(),
@@ -91,7 +91,8 @@ async function parentData(body, res) {
       db.collection("grades").where("uid", "==", c).select("type", "examName", "examDate", "scores", "createdAt").get(),
       db.collection("wordResults").where("studentUid", "==", c).select("title", "kind", "score", "total", "passed", "date", "createdAt", "attempt").get(),
       child.branch ? db.collection("timetables").doc(child.branch).get() : Promise.resolve(null),
-      db.collection("outingRequests").where("studentUid", "==", c).get()
+      db.collection("outingRequests").where("studentUid", "==", c).get(),
+      db.collection("notices").where("parents", "==", true).get().catch(() => ({ docs: [] }))
     ]);
 
     const todos = todoS.docs.map(d => d.data()).filter(t => t.date && t.date >= from)
@@ -125,7 +126,12 @@ async function parentData(body, res) {
     const outings = orS.docs.map(d => outingOut(d))
       .filter(o => o.status === "approved" || o.status === "parent" || o.status === "pending" || ((o.date || o.endDate || "9999") >= cut))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 40);
-    return res.status(200).json({ children, child, today: kstDate(0), todos, planners, comments, points, grades, words, timetable, outings, me: { name: me.name || "" }, now: Date.now() });
+    const notices = ntS.docs.map(d => Object.assign({ id: d.id }, d.data()))
+      .filter(n => !n.branch || !me.branch || n.branch === me.branch)
+      .map(n => ({ id: n.id, title: n.title || "", content: n.content || "", senderName: n.senderName || "", createdAt: ms(n.createdAt) }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 30);
+    return res.status(200).json({ children, child, today: kstDate(0), todos, planners, comments, points, grades, words, timetable, outings, notices,
+      me: { name: me.name || "", notifPrefs: me.notifPrefs || {}, feedSeenAt: me.parentFeedSeenAt || 0, branch: me.branch || "" }, now: Date.now() });
   } catch (e) {
     const code = String(e && e.code || "");
     if (code.indexOf("auth/") === 0) return res.status(401).json({ error: "다시 로그인해 주세요." });
@@ -250,10 +256,12 @@ async function outingTick(req, res) {
     ensureFirebaseAdmin();
     const db = admin.firestore();
     const n = kstNowParts();
+    let feed = null;
+    try { feed = await parentFeedTick(db); } catch (e) { feed = { error: String(e && e.message || e).slice(0, 120) }; }
     const reqs = await db.collection("outingRequests").where("status", "==", "approved").get();
     const occ = [];
     reqs.docs.forEach(d => { const o = d.data(); const x = occOf(o, n.date, n.dow); if (x) occ.push(Object.assign({ id: d.id, o }, x)); });
-    if (!occ.length) return res.status(200).json({ ok: true, today: 0 });
+    if (!occ.length) return res.status(200).json({ ok: true, today: 0, feed });
     const refs = occ.map(x => db.collection("outings").doc(x.id + "_" + n.date));
     const snaps = await db.getAll(...refs);
     const staffCache = {};
@@ -290,8 +298,49 @@ async function outingTick(req, res) {
       jobs.push(staffOf(g.branch).then(st => pushTo(db, st, g.outS + " 외출: " + who, "외출 관리에서 확인할 수 있어요")));
     });
     await Promise.all(jobs);
-    return res.status(200).json({ ok: true, today: occ.length, sent: stats, at: n.date + " " + Math.floor(n.min / 60) + ":" + String(n.min % 60).padStart(2, "0") });
+    return res.status(200).json({ ok: true, today: occ.length, sent: stats, feed, at: n.date + " " + Math.floor(n.min / 60) + ":" + String(n.min % 60).padStart(2, "0") });
   } catch (e) {
     return res.status(500).json({ error: "tick 실패", detail: String(e && e.message || e).slice(0, 200) });
   }
+}
+
+/* ------------------------------------------------------------
+ * 학부모 알림 (틱마다): 지난번 이후 새로 생긴 상벌점(선생님이 준 것)·코멘트(학부모 공개)·성적
+ *  → 그 학생의 학부모에게 푸시 (학부모 알림 설정을 지킴). 마지막 확인 시각은 meta/parentFeedTick
+ * ------------------------------------------------------------ */
+async function parentFeedTick(db) {
+  const metaRef = db.collection("meta").doc("parentFeedTick");
+  const meta = await metaRef.get();
+  const now = Date.now();
+  const last = meta.exists && meta.data().lastMs ? meta.data().lastMs : now - 10 * 60000;
+  const since = admin.firestore.Timestamp.fromMillis(Math.max(last, now - 6 * 3600000));
+  await metaRef.set({ lastMs: now }, { merge: true });
+  const [ptS, cmS, grS] = await Promise.all([
+    db.collection("points").where("createdAt", ">", since).get(),
+    db.collection("comments").where("createdAt", ">", since).get(),
+    db.collection("grades").where("createdAt", ">", since).get().catch(() => ({ docs: [] }))
+  ]);
+  const ev = [];
+  ptS.docs.forEach(d => { const x = d.data(); if (x.givenBy === "system") return; ev.push({ stu: x.studentUid, key: "points", t: (x.type === "minus" ? "벌점 " : "상점 ") + Math.abs(Number(x.points) || 0) + "점", b: String(x.reason || "").replace(/\s*\(자동\)\s*$/, "") }); });
+  cmS.docs.forEach(d => { const x = d.data(); if (x.parentVisible === false) return; ev.push({ stu: x.studentUid, key: "comment", t: "멘토 코멘트 · " + (x.teacherName || "선생님"), b: String(x.content || "").slice(0, 80) }); });
+  grS.docs.forEach(d => { const x = d.data(); ev.push({ stu: x.uid, key: "grade", t: "새 성적이 올라왔어요", b: x.examName || "시험 결과" }); });
+  if (!ev.length) return { events: 0 };
+  const stuIds = Array.from(new Set(ev.map(e => e.stu).filter(Boolean)));
+  const stuSnaps = await Promise.all(stuIds.map(u => db.collection("users").doc(u).get()));
+  const stuInfo = {}; stuSnaps.forEach(s => { if (s.exists) stuInfo[s.id] = s.data(); });
+  const pIds = Array.from(new Set([].concat(...Object.values(stuInfo).map(u => u.parents || []))));
+  if (!pIds.length) return { events: ev.length, sent: 0 };
+  const pSnaps = await Promise.all(pIds.map(u => db.collection("users").doc(u).get()));
+  const pInfo = {}; pSnaps.forEach(s => { if (s.exists) pInfo[s.id] = s.data(); });
+  let sent = 0; const jobs = [];
+  ev.forEach(e => {
+    const u = stuInfo[e.stu]; if (!u) return;
+    (u.parents || []).forEach(pid => {
+      const p = pInfo[pid]; if (!p || p.role !== "parent" || p.suspended === true) return;
+      if ((p.notifPrefs || {})[e.key] === false) return;
+      sent++; jobs.push(pushTo(db, [pid], (u.name || "자녀") + " · " + e.t, e.b || ""));
+    });
+  });
+  await Promise.all(jobs);
+  return { events: ev.length, sent };
 }
