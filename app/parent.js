@@ -142,7 +142,7 @@
     (P.data.todos || []).forEach(function (t) {
       var x = m[t.date] || (m[t.date] = { sec: 0, n: 0, done: 0, subj: {}, items: [], live: null });
       var s = secOf(t.studyTime) || (t.liveSec || 0); x.sec += s; x.n++;
-      if (t.status === 'done' || t.status === 'graded' || s > 0) x.done++;
+      if (t.status === 'done' || t.status === 'graded' || (t.status !== 'progressing' && secOf(t.studyTime) > 0)) x.done++;
       if (s) x.subj[t.subject] = (x.subj[t.subject] || 0) + s;
       if (t.status === 'progressing') x.live = t;
       x.items.push(t);
@@ -259,7 +259,7 @@
     var dd = dm[P.day] || { items: [], sec: 0 };
     out += '<section class="pa-card"><div class="pa-h">' + ico('note', 17) + '<b>' + mdK(P.day) + ' ' + DOW[dowOf(P.day)] + '요일 플래너</b><span class="r">' + (pm[P.day] ? clock(pm[P.day]) + ' 제출' : '제출 기록 없음') + '</span></div>'
       + (dd.items.length ? dd.items.map(function (t) {
-        var s = secOf(t.studyTime) || (t.liveSec || 0), st = t.status === 'progressing' ? '<span class="pa-tag gd">진행 중</span>' : (t.status === 'done' || t.status === 'graded' || s) ? '<span class="pa-tag ok">완료</span>' : '<span class="pa-tag mu">미완료</span>';
+        var s = secOf(t.studyTime) || (t.liveSec || 0), st = t.status === 'progressing' ? '<span class="pa-tag gd">진행 중</span>' : (t.status === 'done' || t.status === 'graded' || secOf(t.studyTime)) ? '<span class="pa-tag ok">완료</span>' : '<span class="pa-tag mu">미완료</span>';
         return '<div class="pa-row"><i class="pa-dot" style="background:' + (SUBJ_COL[t.subject] || 'var(--burg)') + '"></i><span class="t">' + esc(t.title || subjName(t.subject)) + '<small>' + esc(subjName(t.subject)) + (s ? ' · ' + hmK(s) : '') + '</small></span>' + st + '</div>';
       }).join('') : '<div class="pa-empty">이날 적은 할 일이 없어요</div>') + '</section>';
     return out;
