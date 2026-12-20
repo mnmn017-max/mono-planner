@@ -46,7 +46,7 @@
   function tName(n) { n = String(n || '선생님'); return /님$/.test(n) ? n : n + ' 선생님'; }
   function dc(r) { return (r.kind === 'once' || sameTimes(r) ? daysTxt(r) + ' ' : '') + classTxt(r); }
   function tag(st) { var t = ST[st] || [st, 'mu']; return '<span class="og-tag ' + t[1] + '">' + t[0] + '</span>'; }
-  function blocks() { var bl = (window.MPC && window.MPC.TT_DEFAULT) || []; try { var b2 = F().ttBlocks && F().ttBlocks(); if (b2 && b2.length) bl = b2; } catch (e) { } return bl; }
+  function blocks() { var bl = ((window.MPCore || window.MPC || {}).TT_DEFAULT) || []; try { var b2 = F().ttBlocks && F().ttBlocks(); if (b2 && b2.length) bl = b2; } catch (e) { } return bl; }
   function missedClasses(outS, outE) {
     var a = toM(outS), b = toM(outE); if (a == null || b == null) return [];
     return blocks().filter(function (x) { return x.type === 'class' && toM(x.s) < b && toM(x.e) > a; }).map(function (x) {

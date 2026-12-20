@@ -123,7 +123,7 @@
       '.pa-bell{position:relative}.pa-dot2{position:absolute;top:6px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 0 2px var(--surface)}',
       '.pa-chat{display:flex;flex-direction:column;padding-bottom:12px}',
       '.pa-msgs{display:flex;flex-direction:column;gap:6px;min-height:280px;max-height:calc(100dvh - 330px);overflow-y:auto;background:var(--bg);border-radius:12px;padding:12px}',
-      '.pa-chatin{display:flex;gap:8px;margin-top:10px}.pa-chatin .pa-in{height:46px;min-height:46px;padding:12px;resize:none;flex:1;min-width:0}.pa-chatin .pa-b{width:48px;height:46px;flex:none;display:flex;align-items:center;justify-content:center}',
+      '.pa-chatin{display:flex;gap:8px;margin-top:10px}.pa-chatin .pa-in{height:46px;min-height:46px;padding:12px;resize:none;flex:1;min-width:0;overflow:hidden}.pa-chatin .pa-b{width:48px;height:46px;flex:none;display:flex;align-items:center;justify-content:center}',
       '.pa-feed{display:flex;gap:10px;align-items:flex-start;width:100%;padding:12px 4px;border:none;border-top:1px solid var(--border);background:none;font:inherit;text-align:left;cursor:pointer;color:var(--tx1)}',
       '.pa-feed .ic{width:34px;height:34px;border-radius:10px;background:var(--surface2);color:var(--tx3);display:flex;align-items:center;justify-content:center;flex:none}',
       '.pa-feed.new .ic{background:var(--burg-l);color:var(--burg)}.pa-feed .t{flex:1;min-width:0}.pa-feed b{font-size:13.5px;display:block}.pa-feed small{display:block;font-size:12px;color:var(--tx3);margin-top:2px;line-height:1.45}',
@@ -195,7 +195,7 @@
     return { n: main.length, pass: main.filter(function (w) { return w.passed; }).length };
   }
   function currentBlock() {
-    var bl = P.data.timetable || (window.MPC && window.MPC.TT_DEFAULT) || [];
+    var bl = P.data.timetable || ((window.MPCore || window.MPC || {}).TT_DEFAULT) || [];
     var k = kst(P.data.now), now = k.getHours() * 60 + k.getMinutes();
     function mm(s) { var p = String(s).split(':'); return (+p[0]) * 60 + (+p[1] || 0); }
     for (var i = 0; i < bl.length; i++) if (now >= mm(bl[i].s) && now < mm(bl[i].e)) return bl[i];
@@ -443,7 +443,7 @@
   function chatListen() {
     var f = window.MP_FB, uid = f.me().uid; if (!uid || P.chatUnsub) return;
     try { window.MP_PCHAT.css(); } catch (e) { }
-    P.chatUnsub = f.onSnapshot(f.doc(f.db, 'parentChats', uid), function (d) { P.room = d.exists() ? d.data() : null; if (P.tab === 'talk' && P.tsub !== 'com' && P.tsub !== 'notice') markRead(); paintBell(); }, function () { });
+    P.chatUnsub = f.onSnapshot(f.doc(f.db, 'parentChats', uid), function (d) { P.room = d.exists() ? d.data() : null; if (P.tab === 'talk' && P.tsub !== 'com' && P.tsub !== 'notice') markRead(); paintBell(); var sb = document.querySelector('[data-tsub="chat"]'); if (sb) sb.textContent = '선생님 채팅' + (P.room && P.room.unreadParent ? ' · ' + P.room.unreadParent : ''); }, function () { });
     P.msgUnsub = f.onSnapshot(f.query(f.collection(f.db, 'parentChats', uid, 'messages'), f.orderBy('at', 'asc')), function (s) {
       P.msgs = s.docs.map(function (d) { return d.data(); });
       var box = document.getElementById('pa-msgs');
@@ -516,7 +516,7 @@
   });
 
   function vMore() {
-    var d = P.data, bl = d.timetable || (window.MPC && window.MPC.TT_DEFAULT) || [], cur = currentBlock();
+    var d = P.data, bl = d.timetable || ((window.MPCore || window.MPC || {}).TT_DEFAULT) || [], cur = currentBlock();
     var prof = (window.MP_FB.me().profile) || {};
     var out = outingSection() + '<section class="pa-card"><div class="pa-h">' + ico('cal', 17) + '<b>관리반 하루 시간표</b></div>'
       + (bl.length ? bl.map(function (b) { var on = cur && cur.s === b.s; return '<div class="pa-tt' + (on ? ' now' : '') + '"><span class="tm">' + esc(b.s) + ' – ' + esc(b.e) + '</span><span>' + esc(b.label) + (on ? ' · 지금' : '') + '</span></div>'; }).join('') : '<div class="pa-empty">시간표가 없어요</div>')

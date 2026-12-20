@@ -62,7 +62,7 @@
       '.pc-m.me p{background:var(--burg);color:#fff;box-shadow:none}',
       '.pc-m time{font-size:10.5px;color:var(--tx4);white-space:nowrap}',
       '.pc-in{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border);background:var(--surface)}',
-      '.pc-in textarea{flex:1;min-width:0;resize:none;height:42px;max-height:120px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;font:inherit;font-size:14px;line-height:1.4;color:var(--tx1);background:var(--surface)}',
+      '.pc-in textarea{flex:1;min-width:0;resize:none;overflow:hidden;height:42px;max-height:120px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;font:inherit;font-size:14px;line-height:1.4;color:var(--tx1);background:var(--surface)}',
       '.pc-in button{height:42px;padding:0 16px;border:none;border-radius:12px;background:var(--burg);color:#fff;font:inherit;font-weight:700;cursor:pointer}',
       '.pc-in button:disabled{opacity:.5}',
       '.pc-empty{margin:auto;text-align:center;color:var(--tx3);font-size:13px;line-height:1.7;padding:30px}',
@@ -151,7 +151,7 @@
   function drawList() {
     var el = document.getElementById('pc-items'); if (!el) return;
     var byId = {}; PC.rooms.forEach(function (r) { byId[r.id] = r; });
-    var list = PC.parents.map(function (p) { return { uid: p.uid, name: p.name, kids: p.kidNames || [], room: byId[p.uid] }; });
+    var list = PC.parents.map(function (p) { var rm = byId[p.uid]; return { uid: p.uid, name: p.name, kids: (p.kidNames && p.kidNames.length ? p.kidNames : (rm && rm.childNames)) || [], room: rm }; });
     PC.rooms.forEach(function (r) { if (!list.some(function (x) { return x.uid === r.id; })) list.push({ uid: r.id, name: r.parentName || '학부모', kids: r.childNames || [], room: r }); });
     var q = PC.q.trim();
     if (q) list = list.filter(function (x) { return (x.name || '').indexOf(q) >= 0 || x.kids.join(' ').indexOf(q) >= 0; });
