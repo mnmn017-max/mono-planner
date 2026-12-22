@@ -17318,10 +17318,20 @@ function dfHomeRx(h){
     if (rx.comment) out+='<div class="dfh-rc">'+hv2Ico('chat',13,'#9C7A4E',2.2)+dfE(rx.comment)+'</div>';
     out+='</div>';
   }
-  out+='<button type="button" class="dfh-rep" onclick="dfOpenReport('+(h.dIdx===6||h.dIdx<0?h.week:Math.max(1,h.week))+')">'+hv2Ico('list',13,null,2.4)+'이번 주 리포트'+(h.dIdx===6?' · 오늘은 주간 리뷰':'')+'</button>';
+  var cw=Math.max(1,h.week);
+  if (cw>1){
+    var early=h.dIdx>=0&&h.dIdx<=1&&!h.returnWeek;   // 월·화: 지난주 피드백을 먼저 보게
+    out+='<div class="dfh-reps"><button type="button" class="dfh-rep'+(early?' dfh-rep-hot':'')+'" onclick="dfOpenReport('+(cw-1)+')">'+hv2Ico('reset',13,null,2.4)+(cw-1)+'주차 리포트'+(early?' · 피드백 확인':'')+'</button>'
+      +'<button type="button" class="dfh-rep" onclick="dfOpenReport('+cw+')">'+hv2Ico('list',13,null,2.4)+'이번 주 리포트'+(h.dIdx===6?' · 오늘은 주간 리뷰':'')+'</button></div>';
+  } else {
+    out+='<button type="button" class="dfh-rep" onclick="dfOpenReport('+cw+')">'+hv2Ico('list',13,null,2.4)+'이번 주 리포트'+(h.dIdx===6?' · 오늘은 주간 리뷰':'')+'</button>';
+  }
   return out;
 }
 window.dfOpenReport=function(week){
+  week=Math.max(1,Number(String(week).replace('W',''))||1);
+  var max=DF.home&&DF.home.week?Math.max(1,DF.home.week):week;   // 학생은 지금 주차까지만 넘겨 볼 수 있음
+  DF.repWeek=week; DF.repMax=Math.max(max,week);
   var s=dfShell(); s.style.setProperty('--dfa','#7B1D1D'); s.style.setProperty('--dfa2','#B5463F');
   s.innerHTML='<div class="dfs-in"><div class="dfs-load">'+hv2Ico('reset',18)+' 불러오는 중...</div></div>';
   s.classList.add('on'); document.documentElement.classList.add('df-lock');
@@ -17330,7 +17340,10 @@ window.dfOpenReport=function(week){
 function dfReportHtml(r, staff){
   var wn=Number(String(r.week).slice(1)), n=r.numbers;
   var acc={고1:['#8B5A1F','#B98336'],고2:['#22355E','#3E5A8F'],고3:['#7B1D1D','#B5463F']}[r.grade]||['#7B1D1D','#B5463F'];
-  var h='<div class="dfs-in" style="--dfa:'+acc[0]+';--dfa2:'+acc[1]+'"><div class="dfs-top"><button type="button" class="dfs-x" onclick="'+(staff?'document.getElementById(\'dft-modal\').remove()':'dfClose()')+'" aria-label="닫기">'+hv2Ico(staff?'x':'chevL',18,null,2.6)+'</button><div class="dfs-tt"><b>DAILY FINALE · '+dfE(r.grade||'')+'</b><span>'+(staff?dfE(r.name)+' · ':'')+wn+'주차 주간 리포트</span></div><span class="dfs-spacer"></span></div><div class="dfs-scroll">';
+  var h='<div class="dfs-in" style="--dfa:'+acc[0]+';--dfa2:'+acc[1]+'"><div class="dfs-top"><button type="button" class="dfs-x" onclick="'+(staff?'document.getElementById(\'dft-modal\').remove()':'dfClose()')+'" aria-label="닫기">'+hv2Ico(staff?'x':'chevL',18,null,2.6)+'</button><div class="dfs-tt"><b>DAILY FINALE · '+dfE(r.grade||'')+'</b><span>'+(staff?dfE(r.name)+' · ':'')+wn+'주차 주간 리포트</span></div>'
+    +(staff?'<span class="dfs-spacer"></span>':'<div class="dfr-wk"><button type="button" aria-label="이전 주" onclick="dfOpenReport('+(wn-1)+')" '+(wn<=1?'disabled':'')+'>'+hv2Ico('chevL',16,null,2.4)+'</button><button type="button" aria-label="다음 주" onclick="dfOpenReport('+(wn+1)+')" '+(wn>=(DF.repMax||wn)?'disabled':'')+'>'+hv2Ico('chev',16,null,2.4)+'</button></div>')
+    +'</div><div class="dfs-scroll">';
+  if (!staff && DF.repMax && wn<DF.repMax) h+='<div class="dfr-past">'+hv2Ico('reset',13,null,2.4)+'지난 기록 · '+wn+'주차 숫자와 피드백을 다시 보고 있어요</div>';
   h+='<div class="dfs-hero"><div class="dfs-hk">SUNDAY · WEEKLY REVIEW</div><div class="dfs-hd"><div><div class="dfs-hday">책 주간 리뷰 쪽에 옮겨 적어요</div><div class="dfs-hdate">숫자 4개를 보고, 가장 많은 오류 코드로 다음 주 고칠 규칙 1개를 정해요</div></div></div></div>';
   h+='<div class="dfr-4">'+[['정답률', n.rate==null?'-':Math.round(n.rate*100), '%'],['많은 오류 코드', n.topCode||'-', ''],['지문당 시간', n.avgMin==null?'-':n.avgMin, '분'],['제출한 Day', n.submitted, '/6']].map(function(x){ return '<div><span>'+x[0]+'</span><b>'+x[1]+'<em>'+x[2]+'</em></b></div>'; }).join('')+'</div>';
   if (n.topCode) h+='<div class="dfs-note" style="margin-top:8px">'+dfE(n.topCode)+' · '+dfE(DF_CODE_TIP[n.topCode]?DF_CODE_TIP[n.topCode][1]:'')+'</div>';
@@ -17347,7 +17360,7 @@ function dfReportHtml(r, staff){
   } else h+='<div class="dfs-note">다음 주 처방은 일요일 밤에 선생님이 확인해서 보내요.</div>';
   var wk=r.weekly||{};
   h+='<section class="dfs-card"><div class="dfs-ct">다음 주에 고칠 규칙 1개 <em>책 주간 리뷰 3번</em></div>'
-    +(staff?'<p class="dfr-p'+(wk.nextRule?' dfr-cm':'')+'">'+(wk.nextRule?dfE(wk.nextRule):'아직 쓰지 않았어요')+'</p>'+(wk.ruleCheck?'<p class="dfr-p" style="margin-top:6px;color:#8A7766;font-size:12px">지난주 규칙 점검 · '+({all:'매번 지켰다',half:'절반쯤',few:'거의 못 지켰다'}[wk.ruleCheck])+'</p>':'')
+    +((staff||(DF.repMax&&wn<DF.repMax-1))?'<p class="dfr-p'+(wk.nextRule?' dfr-cm':'')+'">'+(wk.nextRule?dfE(wk.nextRule):'아직 쓰지 않았어요')+'</p>'+(wk.ruleCheck?'<p class="dfr-p" style="margin-top:6px;color:#8A7766;font-size:12px">지난주 규칙 점검 · '+({all:'매번 지켰다',half:'절반쯤',few:'거의 못 지켰다'}[wk.ruleCheck])+'</p>':'')
       :'<div class="dfs-cs" style="margin-bottom:8px">가장 많이 나온 오류 코드를 보고, 다음 주 내내 지킬 판단 규칙을 한 문장으로 써요. 다음 주 Day 화면 맨 위에 떠요.</div><textarea id="dfr-rule" class="dfr-ta" rows="2" maxlength="160" placeholder="예) 문항을 보기 전에 중심 화제에 ○ 하고 핵심 한 줄부터 쓴다">'+dfE(wk.nextRule||'')+'</textarea><button type="button" class="dfs-b1 dfs-wide" style="margin-top:8px" onclick="dfSaveRule(\''+r.week+'\')">규칙 저장</button>')
     +'</section>';
   h+='</div></div>';

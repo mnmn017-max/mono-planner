@@ -595,6 +595,11 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .dfh-rc{display:flex;gap:6px;align-items:flex-start;font-size:12px;color:#5B4636;background:#FBF6EE;border-radius:10px;padding:8px 10px;line-height:1.5}
 .dfh-rc svg{flex:0 0 auto;margin-top:2px}
 .dfh-rep{margin-top:10px;width:100%;height:34px;border-radius:10px;border:1px solid rgba(123,29,29,.18);background:#fff;color:#7B1D1D;font-weight:700;font-size:12.5px;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.dfh-reps{display:flex;gap:8px;margin-top:10px}.dfh-reps .dfh-rep{margin-top:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px}
+.dfh-rep-hot{background:#7B1D1D;color:#fff;border-color:#7B1D1D}
+.dfr-wk{display:flex;gap:6px;flex:none}.dfr-wk button{appearance:none;border:0;width:40px;height:40px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px #EADFD6;display:grid;place-items:center;cursor:pointer;color:var(--tx1)}
+.dfr-wk button:disabled{opacity:.35;cursor:default}
+.dfr-past{display:flex;align-items:center;gap:6px;margin:2px 0 10px;padding:9px 12px;border-radius:10px;background:#FBF6EE;border:1px solid #EADFD6;color:#7A5A3A;font-size:12.5px;font-weight:600}
 .dfs-hero2 .dfs-hday{font-size:22px}
 .dfr-4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
 .dfr-4>div{background:#fff;border:1px solid rgba(42,26,20,.08);border-radius:12px;padding:10px 8px;text-align:center;display:flex;flex-direction:column;gap:4px}
