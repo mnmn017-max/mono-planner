@@ -10305,6 +10305,7 @@ function buildTDashboard(){
           +'<div class="dt-main-grid">'
           +'<div style="grid-column:1/3;">'+_buildDdayBannerHtml()+'</div>'
           +'<div style="grid-column:1/3;">'+kpis+'</div>'
+          +'<div style="grid-column:1/3;" id="og-status-host"></div>'
           +'<div style="grid-column:1/2;">'+studentGrid+'</div>'
           +'<div style="grid-column:2/3;">'
           +'<div class="card"><div class="card-h"><div class="card-title">🏅 우수학생 · TOP 5</div></div><div id="study-rankings-teacher"><div style="color:var(--tx3);font-size:12px;text-align:center;padding:8px;">불러오는 중...</div></div></div>'

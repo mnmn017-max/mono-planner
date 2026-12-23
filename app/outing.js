@@ -125,8 +125,57 @@
     }, function () { });
   }
   /* 학생현황 카드에 '외출 중 · 18:20 복귀' */
+  /* 학생현황 위 '오늘 외출 · 결석' 요약 칸 */
+  function statusCard() {
+    var host = document.getElementById('og-status-host'); if (!host) return;
+    var td = today(), now = nowM();
+    var g = { late: [], out: [], abs: [], next: [], back: 0 };
+    O.reqs.forEach(function (r) { if (absOn(r, td)) g.abs.push({ r: r }); });
+    var absU = {}; g.abs.forEach(function (x) { absU[x.r.studentUid] = 1; });
+    occsOn(O.reqs, td).forEach(function (o) {
+      if (absU[o.r.studentUid]) return;
+      var st = occState(o, outRec(O.outs, o));
+      if (st === 'late') g.late.push(o); else if (st === 'out' || st === 'due') g.out.push(o); else if (st === 'before') g.next.push(o); else g.back++;
+    });
+    var nm = function (a, b) { return (a.r.studentName || '').localeCompare(b.r.studentName || '', 'ko'); };
+    g.late.sort(function (a, b) { return toM(a.outE) - toM(b.outE); });
+    g.out.sort(function (a, b) { return toM(a.outE) - toM(b.outE); });
+    g.next.sort(function (a, b) { return toM(a.outS) - toM(b.outS); });
+    g.abs.sort(nm);
+    var chip = function (x, meta, cls, btn) {
+      return '<div class="og-sc-chip ' + cls + '"><button type="button" class="og-sc-nm" data-ogrev="' + x.r.id + '"><b>' + esc(x.r.studentName || '') + '</b><span>' + esc(meta) + '</span></button>'
+        + (btn ? '<button type="button" class="og-sc-ret" data-ogret="' + x.r.id + '" title="복귀 확인">복귀</button>' : '') + '</div>';
+    };
+    var col = function (key, label, list, html, empty) {
+      return '<div class="og-sc-col ' + key + (list.length ? '' : ' empty') + '"><div class="og-sc-h"><i></i>' + label + '<em>' + list.length + '</em></div>'
+        + (list.length ? list.map(html).join('') : '<div class="og-sc-none">' + empty + '</div>') + '</div>';
+    };
+    var total = g.late.length + g.out.length + g.abs.length + g.next.length;
+    host.innerHTML = '<div class="card og-sc-card"><div class="card-h"><div class="card-title">오늘 외출 · 결석</div>'
+      + '<div style="display:flex;align-items:center;gap:10px"><span style="font-size:11.5px;color:var(--tx3)">' + (g.back ? '복귀 완료 ' + g.back + '명' : '') + '</span><button type="button" class="og-sc-more" onclick="teacherTab(17)">외출 관리 ›</button></div></div>'
+      + (total ? '<div class="og-sc-grid">'
+        + (g.late.length ? col('late', '복귀 늦음', g.late, function (o) { return chip(o, o.outE + ' 복귀 예정 · ' + (now - toM(o.outE)) + '분 늦음', 'late', true); }, '') : '')
+        + col('out', '지금 외출 중', g.out, function (o) { return chip(o, o.r.academy + ' · ' + o.outE + ' 복귀', 'out', true); }, '지금 나가 있는 학생이 없어요')
+        + col('abs', '오늘 결석', g.abs, function (x) { return chip(x, x.r.academy + (x.r.endDate && x.r.endDate !== td ? ' · ' + md(x.r.endDate) + '까지' : ' · 오늘 하루'), 'abs'); }, '결석 일정이 없어요')
+        + col('next', '이따 외출', g.next, function (o) { return chip(o, o.outS + ' 출발 · ' + o.r.academy, 'next'); }, '남은 외출이 없어요')
+        + '</div>' : '<div class="og-sc-none" style="padding:6px 2px 2px">오늘은 외출하거나 결석하는 학생이 없어요</div>')
+      + '</div>';
+    if (!host._og) {
+      host._og = 1;
+      host.addEventListener('click', function (e) {
+        var r = e.target.closest('[data-ogret]');
+        if (r) {
+          var id = r.getAttribute('data-ogret'), o = occsOn(O.reqs, today()).filter(function (x) { return x.r.id === id; })[0];
+          if (o) { r.disabled = true; r.textContent = '…'; markReturn(o, 'teacher').then(function () { toast('복귀 처리했어요'); statusCard(); }, function (er) { r.disabled = false; r.textContent = '복귀'; toast('복귀 처리 실패: ' + er.message); }); }
+          return;
+        }
+        var v = e.target.closest('[data-ogrev]'); if (v) openReview(v.getAttribute('data-ogrev'));
+      });
+    }
+  }
   function decorateCards() {
     if (!isStaff()) return;
+    css(); statusCard();
     var occ = occsOn(O.reqs, today()), by = {};
     var td0 = today();
     O.reqs.forEach(function (r) { if (absOn(r, td0)) by[r.studentUid] = { st: 'abs', r: r }; });
@@ -213,7 +262,7 @@
       '.og-req{display:flex;gap:10px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border)}.og-req:first-child{border-top:none;padding-top:2px}',
       '.og-req .t{flex:1;min-width:0}.og-req .t b{font-size:14px}.og-req .t div{font-size:12.5px;color:var(--tx2);margin-top:2px}.og-req .t small{display:block;font-size:11.5px;color:var(--tx3);margin-top:2px}',
       '.og-tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:700;white-space:nowrap;vertical-align:middle}',
-      '.og-tag.ok{background:rgba(27,107,58,.1);color:var(--green)}.og-tag.no{background:rgba(185,28,28,.09);color:var(--red)}.og-tag.mu{background:var(--surface3);color:var(--tx3)}.og-tag.gd{background:#FBEFD9;color:#7A4E0B}.og-tag.kd{background:var(--burg-l);color:var(--burg)}.og-tag.once{background:#FBEFD9;color:#7A4E0B}.og-tag.abs{background:#E8EEF6;color:#2F4B6E}.og-seg button:disabled{opacity:.35;cursor:default}',
+      '.og-tag.ok{background:rgba(27,107,58,.1);color:var(--green)}.og-tag.no{background:rgba(185,28,28,.09);color:var(--red)}.og-tag.mu{background:var(--surface3);color:var(--tx3)}.og-tag.gd{background:#FBEFD9;color:#7A4E0B}.og-tag.kd{background:var(--burg-l);color:var(--burg)}.og-tag.once{background:#FBEFD9;color:#7A4E0B}.og-tag.abs{background:#E8EEF6;color:#2F4B6E}.og-sc-card{margin:0}.og-sc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.og-sc-col{background:var(--surface2,#FAF6F3);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0}.og-sc-h{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:var(--tx2)}.og-sc-h i{width:8px;height:8px;border-radius:50%;flex:none}.og-sc-h em{font-style:normal;margin-left:auto;font-size:12px;font-weight:800;padding:1px 8px;border-radius:99px;background:#fff}.og-sc-col.late .og-sc-h i{background:var(--red,#C2392B)}.og-sc-col.late .og-sc-h em{color:var(--red,#C2392B)}.og-sc-col.late{background:#FCEDEA}.og-sc-col.out .og-sc-h i{background:var(--burg,#7B1D1D)}.og-sc-col.out .og-sc-h em{color:var(--burg,#7B1D1D)}.og-sc-col.abs .og-sc-h i{background:#2F4B6E}.og-sc-col.abs .og-sc-h em{color:#2F4B6E}.og-sc-col.next .og-sc-h i{background:#C99A3E}.og-sc-col.next .og-sc-h em{color:#8A6418}.og-sc-chip{display:flex;align-items:center;gap:6px;background:#fff;border-radius:10px;box-shadow:0 0 0 1px var(--border,#ECE2DA);padding:2px 4px 2px 2px;min-width:0}.og-sc-nm{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:none;font:inherit;padding:6px 8px;cursor:pointer;border-radius:8px}.og-sc-nm:hover{background:var(--surface2,#FAF6F3)}.og-sc-nm b{font-size:13px;color:var(--tx1)}.og-sc-nm span{font-size:11.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.og-sc-chip.late .og-sc-nm span{color:var(--red,#C2392B);font-weight:600}.og-sc-ret{flex:none;border:0;border-radius:8px;height:30px;padding:0 11px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;background:var(--burg,#7B1D1D);color:#fff}.og-sc-ret:disabled{opacity:.6}.og-sc-none{font-size:12px;color:var(--tx4,#AE9F99);padding:4px 2px}.og-sc-col.empty .og-sc-h em{opacity:.5}@media(max-width:600px){.og-sc-col.empty{display:none}}.og-sc-more{border:0;background:none;font:inherit;font-size:12px;font-weight:700;color:var(--burg,#7B1D1D);cursor:pointer;padding:4px 2px}.og-seg button:disabled{opacity:.35;cursor:default}',
       '.og-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}',
       /* 주간 보드 */
       '.og-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
