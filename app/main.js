@@ -6796,6 +6796,7 @@ function _doGoToScreen(user) {
 }
 // onAuthStateChanged: 인증 상태 확인 → _splashMinDuration 대기 후 화면 전환
 onAuthStateChanged(auth, function(user) {
+  if (!user) _warmLogin();
   if (_authResolved) return;
   _authResolved = true;
   var elapsed = Date.now() - _splashStartTime;
@@ -6811,29 +6812,52 @@ setTimeout(function() {
   }
 }, 6000);
 
+/* 로그인: 버튼 바로 반응(로그인 중 표시) + 이 기기에서 성공했던 아이디는 서버 조회를 건너뛰고 바로 로그인 */
+var _LOGIN_CACHE='mp_login_email_v1';
+function _loginCacheGet(lt,id){ try{ return (JSON.parse(localStorage.getItem(_LOGIN_CACHE)||'{}'))[lt+'|'+id]||null; }catch(e){ return null; } }
+function _loginCacheSet(lt,id,email){ try{ var m=JSON.parse(localStorage.getItem(_LOGIN_CACHE)||'{}'); if(email) m[lt+'|'+id]=email; else delete m[lt+'|'+id]; localStorage.setItem(_LOGIN_CACHE,JSON.stringify(m)); }catch(e){} }
+function _loginBusy(on){
+  var b=document.getElementById('login-btn'); if(!b) return;
+  if(on){ b.disabled=true; b.dataset.busy='1'; b.style.opacity='.85'; b.innerHTML='<span class="mp-login-spin"></span>로그인 중'; }
+  else { b.disabled=false; delete b.dataset.busy; b.style.opacity=''; b.textContent='로그인'; }
+}
+/* 로그인 화면이 뜨면 조회 서버를 미리 깨워 둠 (처음 누를 때 서버가 깨어나느라 생기던 1~3초 대기 줄이기) */
+var _loginWarmed=false;
+function _warmLogin(){ if(_loginWarmed) return; _loginWarmed=true; try{ fetch('/api/login-lookup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'warm'})}).catch(function(){}); }catch(e){} }
 window.doLogin = function() {
-  var id = document.getElementById('login-id').value.trim();
-  var pw = document.getElementById('login-pw').value.trim();
+  var idEl=document.getElementById('login-id'), pwEl=document.getElementById('login-pw');
+  var id = idEl.value.trim();
+  var pw = pwEl.value.trim();
   var err = document.getElementById('login-err');
+  var btn=document.getElementById('login-btn'); if(btn&&btn.dataset.busy) return;   // 두 번 누름 방지
   err.textContent = '';
   if (!id || !pw) { err.textContent = '아이디와 비밀번호를 입력해주세요.'; return; }
-  // [보안] 로그인 전에는 users 컬렉션을 읽을 수 없으므로 서버(/api/login-lookup)에서 로그인 이메일만 조회
+  _loginBusy(true);
   var lt = window._loginType === 'teacher' ? 'teacher' : window._loginType === 'parent' ? 'parent' : 'student';
-  fetch('/api/login-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: id, type: lt }) })
-  .then(function(r) { if (!r.ok) throw new Error('lookup ' + r.status); return r.json(); }).then(function(info) {
-    if (!info.found) { showScreen('screen-login'); document.getElementById('login-err').textContent = '아이디 또는 비밀번호가 올바르지 않습니다.'; return; }
-    var matched = info.accounts || [];
-    if (!matched.length) { showScreen('screen-login'); document.getElementById('login-err').textContent = '해당 탭에 맞는 계정이 없습니다.'; return; }
-    signInWithEmailAndPassword(auth, matched[0].email, pw).then(function(cred) {
-      // 로그인 성공 - 스플래시 시간 무시하고 즉시 화면 전환
-      _authResolved = true;
-      _doGoToScreen(cred.user);
-    }).catch(function() { showScreen('screen-login'); document.getElementById('login-err').textContent = '아이디 또는 비밀번호가 올바르지 않습니다.'; });
-  }).catch(function() { showScreen('screen-login'); document.getElementById('login-err').textContent = '오류가 발생했습니다.'; });
+  function fail(msg){ _loginBusy(false); showScreen('screen-login'); document.getElementById('login-err').textContent = msg; }
+  function enter(cred, email){ _loginCacheSet(lt,id,email); _authResolved = true; _doGoToScreen(cred.user); setTimeout(function(){ _loginBusy(false); },1500); }
+  // [보안] 로그인 전에는 users 컬렉션을 읽을 수 없으므로 서버(/api/login-lookup)에서 로그인 이메일만 조회
+  function lookupAndSignIn(skipEmail){
+    return fetch('/api/login-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: id, type: lt }) })
+    .then(function(r) { if (!r.ok) throw new Error('lookup ' + r.status); return r.json(); }).then(function(info) {
+      if (!info.found) { _loginCacheSet(lt,id,null); fail('아이디 또는 비밀번호가 올바르지 않습니다.'); return; }
+      var matched = info.accounts || [];
+      if (!matched.length) { fail('해당 탭에 맞는 계정이 없습니다.'); return; }
+      var email=matched[0].email;
+      if (skipEmail && email===skipEmail) { fail('아이디 또는 비밀번호가 올바르지 않습니다.'); return; }   // 이미 같은 이메일로 틀렸음
+      return signInWithEmailAndPassword(auth, email, pw).then(function(cred) { enter(cred, email); })
+        .catch(function() { fail('아이디 또는 비밀번호가 올바르지 않습니다.'); });
+    }).catch(function() { fail('오류가 발생했습니다. 잠시 후 다시 눌러 주세요.'); });
+  }
+  var cached=_loginCacheGet(lt,id);
+  if (cached) {
+    signInWithEmailAndPassword(auth, cached, pw).then(function(cred){ enter(cred, cached); })
+      .catch(function(){ lookupAndSignIn(cached); });   // 계정 이메일이 바뀌었을 수 있으니 서버로 한 번 더 확인
+  } else lookupAndSignIn(null);
 };
 
 window.doLogout = function() {
-  showScreen('screen-login');
+  showScreen('screen-login'); _loginBusy(false); _loginWarmed=false; _warmLogin();
   if (unsubTodos) { unsubTodos(); unsubTodos = null; }
   if (unsubNotices) { unsubNotices(); unsubNotices = null; }
   if (unsubChat) { unsubChat(); unsubChat = null; }
@@ -7949,7 +7973,7 @@ function loadStudyRankings(containerId, monthOverride) {
     var nameMap = {};
     var myBranchR=getBranch();
     studentSnap.docs
-      .filter(function(d){var data=d.data();var b=data.branch;return (!b||b===myBranchR)&&data.suspended!==true;})
+      .filter(function(d){var data=d.data();var b=data.branch;return (!b||b===myBranchR)&&data.suspended!==true&&data.graduated!==true;})
       .forEach(function(d){ nameMap[d.id] = d.data().name; });
 
     var timeMap = {};
@@ -9869,7 +9893,7 @@ function _computeMonthlyTop5(branch, month){
     var validUids = {};
     studentSnap.docs.forEach(function(d){
       var data = d.data();
-      if ((!data.branch || data.branch===branch) && data.suspended!==true) validUids[d.id] = true;
+      if ((!data.branch || data.branch===branch) && data.suspended!==true && data.graduated!==true) validUids[d.id] = true;
     });
     var timeMap = {};
     todoSnap.docs.forEach(function(d){
@@ -9923,6 +9947,7 @@ function autoWeeklyPoints(){
 }
 function autoPlannerPenalty(){
   if(!currentUser||currentProfile.role!=='student') return;
+  if(currentProfile.graduated===true) return; // 졸업생은 자율 이용 — 자동 벌점 없음
 
   // KST(UTC+9) 기준 시간 계산
   var now=new Date();
@@ -9958,6 +9983,14 @@ function autoPlannerPenalty(){
   // localStorage 1차 중복 체크
   if(localStorage.getItem(pk)) return;
 
+  // 승인된 결석(여행 등) 기간이면 플래너 미제출 벌점을 주지 않음
+  getDocs(query(collection(db,'outingRequests'),where('studentUid','==',currentUser.uid))).then(function(rs){
+    var away=rs.docs.some(function(x){ var r=x.data(); return r.kind==='absent'&&r.status==='approved'&&r.startDate&&r.startDate<=today&&(!r.endDate||today<=r.endDate); });
+    if(away){ localStorage.setItem(pk,'1'); return; }
+    _plannerPenaltyCheck(pk,today);
+  }).catch(function(){ _plannerPenaltyCheck(pk,today); });
+}
+function _plannerPenaltyCheck(pk,today){
   // Firestore 2차 중복 체크 (다른 기기 대비)
   getDocs(query(
     collection(db,'points'),
@@ -10150,6 +10183,7 @@ function loadStudentList(){
         var b=data.branch;
         if(!(!b||b===myBranch)) return false; // 지점 필터
         if(data.suspended===true) return false; // 정지 계정 제외
+        if(data.graduated===true) return false; // 졸업생은 학생 현황·목록에서 빼고 계정관리 '졸업생'에서 따로 관리
         return true;
       })
       .map(function(d){return Object.assign({uid:d.id},d.data());});
@@ -10434,7 +10468,7 @@ window.runMonthlyTop5RewardNow = function(){
     var studentByUid = {};
     studentSnap.docs.forEach(function(d){
       var u = d.data();
-      if (u.suspended===true) return;
+      if (u.suspended===true || u.graduated===true) return;
       studentByUid[d.id] = {branch: u.branch || '(미지정)', name: u.name||''};
     });
 
@@ -13161,6 +13195,9 @@ function buildTAccounts(){
     var students = studentSnap.docs
       .filter(function(d){var b=d.data().branch;return !b||b===myBranchAcc;})
       .map(function(d){return Object.assign({uid:d.id},d.data());});
+    var graduates = students.filter(function(s){ return s.graduated===true; }).sort(function(a,b){ return (a.name||'').localeCompare(b.name||'','ko'); });
+    var allStudents = students;
+    students = students.filter(function(s){ return s.graduated!==true; });
     return getDocs(query(collection(db,'users'),where('role','in',['teacher','master']))).then(function(teacherSnap){
       var myBranch=getBranch();
       var teachers=teacherSnap.docs
@@ -13170,8 +13207,9 @@ function buildTAccounts(){
       var isMaster=(myRole==='master');
 
       // KPI 카드 - 계정 수
-      var kpis = '<div class="kpi-grid" style="grid-template-columns:1fr 1fr;">'
+      var kpis = '<div class="kpi-grid" style="grid-template-columns:1fr 1fr 1fr;">'
         +'<div class="kpi"><div class="kpi-label">학생 계정</div><div class="kpi-value">'+students.length+'<span>명</span></div></div>'
+        +'<div class="kpi"><div class="kpi-label">졸업생 계정</div><div class="kpi-value">'+graduates.length+'<span>명</span></div></div>'
         +'<div class="kpi kpi-burg"><div class="kpi-label">선생님 계정</div><div class="kpi-value">'+teachers.length+'<span>명</span></div></div>'
         +'</div>';
 
@@ -13211,22 +13249,24 @@ function buildTAccounts(){
           : roleLabel + (u.school?' · '+u.school:'');
         var initial = (u.name||'?').slice(0,1);
         var avatarBg = isTeacher ? 'background:linear-gradient(135deg,var(--burg),var(--burg2));' : 'background:linear-gradient(135deg,#D4A04A,#B8841A);';
+        var gradBtn = !isTeacher ? '<button onclick="toggleGraduate(\''+u.uid+'\','+(u.graduated===true)+')" style="padding:6px 10px;background:'+(u.graduated===true?'var(--green-l)':'#E8EEF6')+';border:1px solid '+(u.graduated===true?'rgba(27,107,58,0.25)':'rgba(47,75,110,0.22)')+';border-radius:6px;color:'+(u.graduated===true?'var(--green)':'#2F4B6E')+';font-size:11px;cursor:pointer;font-weight:600;">'+(u.graduated===true?'재원생으로':'🎓 졸업 처리')+'</button>' : '';
         var subjBtn = !isTeacher ? '<button onclick="openTeacherSubjectManageModal(\''+u.uid+'\',\''+escapeHtml(u.name)+'\')" style="padding:6px 10px;background:var(--gold-l);border:1px solid rgba(184,132,26,0.25);border-radius:6px;color:var(--gold);font-size:11px;cursor:pointer;font-weight:600;">📚 과목</button>' : '';
         var btns = isMaster ? '<div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">'
-          +subjBtn
+          +gradBtn+subjBtn
           +'<button onclick="openEditAccountModal(\''+u.uid+'\',\''+u.name+'\',\''+u.username+'\')" style="padding:6px 10px;background:var(--burg-l);border:1px solid var(--burg-l2);border-radius:6px;color:var(--burg);font-size:11px;cursor:pointer;font-weight:600;">수정</button>'
           +'<button onclick="openResetPasswordModal(\''+u.uid+'\',\''+escapeHtml(u.name)+'\')" style="padding:6px 10px;background:#eef2ff;border:1px solid rgba(79,70,229,0.2);border-radius:6px;color:#4338ca;font-size:11px;cursor:pointer;font-weight:600;">🔑 비밀번호</button>'
           +'<button onclick="toggleSuspendAccount(\''+u.uid+'\',\''+u.name+'\','+isSuspended+')" style="padding:6px 10px;background:'+(isSuspended?'var(--green-l)':'#fef3c7')+';border:1px solid '+(isSuspended?'rgba(27,107,58,0.25)':'rgba(217,119,6,0.25)')+';border-radius:6px;color:'+(isSuspended?'var(--green)':'#92400e')+';font-size:11px;cursor:pointer;font-weight:600;">'+(isSuspended?'해제':'정지')+'</button>'
           +'<button onclick="deleteAccount(\''+u.uid+'\',\''+u.name+'\')" style="padding:6px 10px;background:var(--red-l);border:1px solid rgba(185,28,28,0.2);border-radius:6px;color:var(--red);font-size:11px;cursor:pointer;font-weight:600;">삭제</button>'
-          +'</div>' : (subjBtn ? '<div style="display:flex;gap:4px;flex-shrink:0;">'+subjBtn+'</div>' : '');
+          +'</div>' : (subjBtn ? '<div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">'+gradBtn+subjBtn+'</div>' : '');
         return '<div class="account-row" data-search="'+escapeHtml((u.name||'')+' '+(u.username||'')).toLowerCase()+'" style="display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--surface);border-radius:10px;margin-bottom:6px;'+(isSuspended?'opacity:0.55;':'')+'">'
           +'<div style="width:42px;height:42px;border-radius:50%;'+avatarBg+'display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:700;flex-shrink:0;">'+initial+'</div>'
           +'<div style="flex:1;min-width:0;">'
           +'<div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">'
           +'<div style="font-size:14px;font-weight:600;color:var(--tx1);">'+u.name+'</div>'
           +(isSuspended?'<span style="font-size:10px;padding:2px 6px;background:var(--red-l);color:var(--red);border-radius:4px;font-weight:600;">정지</span>':'')
+          +(u.graduated===true?'<span style="font-size:10px;padding:2px 6px;background:#E8EEF6;color:#2F4B6E;border-radius:4px;font-weight:700;">졸업생</span>':'')
           +'</div>'
-          +'<div style="font-size:12px;color:var(--tx3);">'+meta+'</div>'
+          +'<div style="font-size:12px;color:var(--tx3);">'+(u.graduated===true?escapeHtml([u.univ,u.dept].filter(Boolean).join(' ')||(u.school||'졸업생'))+(u.graduatedAt&&u.graduatedAt.toDate?' · '+(u.graduatedAt.toDate().getFullYear())+'.'+(u.graduatedAt.toDate().getMonth()+1)+' 졸업 처리':''):meta)+'</div>'
           +'<div style="font-size:11px;color:var(--tx4);margin-top:1px;">ID: '+(u.username||'-')+'</div>'
           +'</div>'
           +btns
@@ -13237,6 +13277,7 @@ function buildTAccounts(){
         ? teachers.map(function(t){return accountRow(t, true);}).join('')
         : '<div style="color:var(--tx3);font-size:13px;text-align:center;padding:20px;">등록된 선생님이 없습니다</div>';
       window._accountStudentsRaw = students; // 검색/정렬 재사용
+      window._accountStudentsAll = allStudents;
       var acctSortMode = window._accountSortMode || 'name';
       var _acctGradeRank = {'중학교 1학년':1,'중학교 2학년':2,'중학교 3학년':3,'고등학교 1학년':4,'고등학교 2학년':5,'고등학교 3학년':6,'N수':7,'성인':8};
       var sortedForAccount = students.slice().sort(function(a,b){
@@ -13267,6 +13308,13 @@ function buildTAccounts(){
         +'<div id="account-student-list">'+studentRows+'</div>'
         +'</div>';
 
+      // 졸업생 카드 — 학생 현황·랭킹·자동 벌점에서는 빠지고 여기서 따로 관리
+      var gradCard = '<div class="card" id="account-grad-card">'
+        +'<div class="card-h"><div class="card-title">🎓 졸업생 계정</div><div style="font-size:12px;color:var(--tx3);">총 '+graduates.length+'명</div></div>'
+        +'<div style="font-size:12px;color:var(--tx3);line-height:1.6;margin-bottom:10px;">졸업생은 앱(플래너·타이머·채팅)을 그대로 쓰지만 학생 현황·학생 목록·랭킹·자동 벌점·미제출 알림에서는 빠져요. [재원생으로]를 누르면 다시 학생 목록에 들어가요.</div>'
+        +(graduates.length ? graduates.map(function(g){ return accountRow(g, false); }).join('') : '<div style="color:var(--tx3);font-size:13px;text-align:center;padding:20px;">졸업생 계정이 없습니다 · 학생 계정에서 [🎓 졸업 처리]를 누르면 여기로 옮겨져요</div>')
+        +'</div>';
+
       // 학부모 카드 (자녀 연결)
       return getDocs(query(collection(db,'users'),where('role','==','parent'))).catch(function(){ return {docs:[]}; }).then(function(parentSnap){
         var parents = parentSnap.docs
@@ -13274,7 +13322,7 @@ function buildTAccounts(){
           .map(function(d){return Object.assign({uid:d.id},d.data());})
           .sort(function(a,b){return (a.name||'').localeCompare(b.name||'','ko');});
         window._accountParentsRaw = parents;
-        var nameOf = {}; students.forEach(function(st){ nameOf[st.uid] = st.name; });
+        var nameOf = {}; allStudents.forEach(function(st){ nameOf[st.uid] = st.name; });
         var parentRows = parents.length ? parents.map(function(pa){
           var kids = (pa.children||[]).map(function(k){ return nameOf[k] || '(삭제된 학생)'; });
           var isSus = pa.suspended === true;
@@ -13299,7 +13347,7 @@ function buildTAccounts(){
           +'<button onclick="openParentModal()" style="font-size:12px;padding:6px 12px;border-radius:8px;border:none;background:var(--burg);color:#fff;font-weight:600;cursor:pointer;">+ 학부모 계정</button></div></div>'
           +'<div style="font-size:12px;color:var(--tx3);line-height:1.6;margin-bottom:10px;">학부모는 연결된 자녀의 학습 기록·코멘트·상벌점·성적·단어 Test만 볼 수 있어요. 학생과 선생님의 채팅은 보이지 않아요.</div>'
           +parentRows+'</div>';
-        return kpis + masterTools + addCard + teacherCard + studentCard + parentCard;
+        return kpis + masterTools + addCard + teacherCard + studentCard + gradCard + parentCard;
       });
     });
   });
@@ -13473,6 +13521,20 @@ window.toggleSuspendAccount=function(uid, name, isSuspended){
     _rankingsCache = null; _rankingsCacheTime = 0;
     alert(isSuspended ? '이용정지가 해제되었습니다.' : '이용정지 처리되었습니다.');
     invalidateTeacherTabCache(6);renderTeacher(6);
+  }).catch(function(e){alert('처리 실패: '+e.message);});
+};
+window.toggleGraduate=function(uid, isGrad){
+  var u=(window._accountStudentsAll||[]).filter(function(x){return x.uid===uid;})[0]||{};
+  var name=u.name||'이 학생';
+  var msg = isGrad
+    ? name+' 학생을 다시 재원생으로 돌릴까요?\n학생 현황·학생 목록·랭킹에 다시 보여요.'
+    : name+' 학생을 졸업생으로 옮길까요?\n앱은 그대로 쓸 수 있고, 학생 현황·학생 목록·랭킹·자동 벌점·미제출 알림에서만 빠져요.';
+  if(!confirm(msg)) return;
+  updateDoc(doc(db,'users',uid), isGrad ? {graduated:false, graduatedAt:null} : {graduated:true, graduatedAt:serverTimestamp()}).then(function(){
+    _studentListCache = null; _studentListCacheTime = 0;
+    _rankingsCache = null; _rankingsCacheTime = 0;
+    try{ for(var i=0;i<20;i++) invalidateTeacherTabCache(i); }catch(e){}
+    renderTeacher(6);
   }).catch(function(e){alert('처리 실패: '+e.message);});
 };
 window.deleteAccount=function(uid,name){

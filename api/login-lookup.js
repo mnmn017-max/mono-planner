@@ -25,6 +25,8 @@ module.exports = async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   let body = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch (e) { body = {}; } }
+  // 로그인 화면이 열리면 미리 불러 서버를 깨워 둠 (아무 정보도 돌려주지 않음)
+  if (body && body.action === "warm") { try { ensureFirebaseAdmin(); } catch (e) { } return res.status(200).json({ ok: true }); }
   if (body && body.action === "parentData") return parentData(body, res);
   if (body && body.action === "parentOuting") return parentOuting(body, res);
   const username = String((body && body.username) || "").trim();
@@ -151,7 +153,7 @@ function outingOut(d) {
     status: o.status, needParent: !!o.needParent, parentOk: o.parentOk ? { name: o.parentOk.name || "", at: o.parentOk.at || null } : null,
     by: o.by ? { role: o.by.role, name: o.by.name || "" } : null,
     reject: o.reject ? { reason: o.reject.reason || "", mode: o.reject.mode, byName: o.reject.byName || "", unblocked: !!o.reject.unblocked } : null,
-    decidedByName: o.decidedByName || "", createdAt: ms(o.createdAt), updatedAt: ms(o.updatedAt)
+    replaces: o.replaces || null, decidedByName: o.decidedByName || "", createdAt: ms(o.createdAt), updatedAt: ms(o.updatedAt)
   };
 }
 function hhmm(t) { return /^\d{2}:\d{2}$/.test(String(t || "")); }

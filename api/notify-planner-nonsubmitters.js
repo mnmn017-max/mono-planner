@@ -126,7 +126,7 @@ module.exports = async function handler(req, res) {
       scanned++;
       // 지점 필터: 요청한 선생님/마스터와 같은 지점 학생만 대상 (branch 값이 없는 옛날 계정은 포함 - 기존 대시보드 집계 방식과 동일)
       if (myBranch && u.branch && u.branch !== myBranch) { otherBranch++; return; }
-      if (u.suspended === true) return;
+      if (u.suspended === true || u.graduated === true) return;
       if (submittedUids.has(d.id)) { alreadySubmitted++; return; }
       if (!u.fcmToken) { noToken++; return; }
       targets.push({ uid: d.id, token: u.fcmToken, name: u.name || '' });

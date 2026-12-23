@@ -105,7 +105,7 @@ module.exports = async function handler(req, res) {
     const studentByUid = {};
     studentSnap.docs.forEach((d) => {
       const u = d.data();
-      if (u.suspended === true) return;
+      if (u.suspended === true || u.graduated === true) return;
       studentByUid[d.id] = { branch: u.branch || '(미지정)', name: u.name || '' };
     });
 

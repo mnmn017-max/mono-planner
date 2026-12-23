@@ -207,14 +207,14 @@
   function toM(t) { var p = String(t || '').split(':'); return (+p[0]) * 60 + (+p[1] || 0); }
   function fromM(m) { m = Math.max(0, Math.min(1439, Math.round(m))); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
   function occToday(o, ds) {
-    if (o.status !== 'approved') return null;
+    if (o.status !== 'approved' || o.kind === 'absent') return null;
     if (o.kind === 'once') { if (o.date !== ds) return null; var a = o.slots[0]; return a ? { o: o, outS: a.outS || a.s, outE: a.outE || a.e } : null; }
     if (o.startDate && ds < o.startDate) return null; if (o.endDate && ds > o.endDate) return null;
     var w = dowOf(ds), sl = (o.slots || []).filter(function (x) { return x.dow === w; })[0];
     return sl ? { o: o, outS: sl.outS || sl.s, outE: sl.outE || sl.e } : null;
   }
-  function daysOf(o) { if (o.kind === 'once') return mdK(o.date) + '(' + DOW[dowOf(o.date)] + ')'; var d = (o.slots || []).map(function (x) { return x.dow; }); return KST_ORDER.filter(function (x) { return d.indexOf(x) >= 0; }).map(function (x) { return DOW[x]; }).join('·'); }
-  function timesOf(o, out) { var s = o.slots || []; if (!s.length) return ''; var a = s[0]; var same = s.every(function (x) { return x.s === a.s && x.e === a.e; }); var f = function (x) { return out ? (x.outS || x.s) + '–' + (x.outE || x.e) : x.s + '–' + x.e; }; return same ? f(a) : s.map(function (x) { return DOW[x.dow] + ' ' + f(x); }).join(', '); }
+  function daysOf(o) { if (o.kind === 'absent') return mdK(o.startDate) + '(' + DOW[dowOf(o.startDate)] + ')' + (o.endDate && o.endDate !== o.startDate ? ' ~ ' + mdK(o.endDate) + '(' + DOW[dowOf(o.endDate)] + ')' : ''); if (o.kind === 'once') return mdK(o.date) + '(' + DOW[dowOf(o.date)] + ')'; var d = (o.slots || []).map(function (x) { return x.dow; }); return KST_ORDER.filter(function (x) { return d.indexOf(x) >= 0; }).map(function (x) { return DOW[x]; }).join('·'); }
+  function timesOf(o, out) { if (o.kind === 'absent') return '종일 결석'; var s = o.slots || []; if (!s.length) return ''; var a = s[0]; var same = s.every(function (x) { return x.s === a.s && x.e === a.e; }); var f = function (x) { return out ? (x.outS || x.s) + '–' + (x.outE || x.e) : x.s + '–' + x.e; }; return same ? f(a) : s.map(function (x) { return DOW[x.dow] + ' ' + f(x); }).join(', '); }
   var OST = { parent: ['확인이 필요해요', 'gd'], pending: ['선생님 확인 중', 'mu'], approved: ['승인', 'ok'], rejected: ['반려', 'no'], cancelled: ['취소', 'mu'], ended: ['종료', 'mu'] };
   function otag(st) { var t = OST[st] || [st, 'mu']; return '<span class="pa-tag ' + t[1] + '">' + t[0] + '</span>'; }
   function outingApi(op, extra) {
@@ -226,7 +226,7 @@
     var ch = P.data.child;
     return (P.data.outings || []).filter(function (o) { return o.status === 'parent'; }).map(function (o) {
       return '<section class="pa-card pa-ask" data-oid="' + esc(o.id) + '"><div class="pa-h" style="margin-bottom:8px"><span class="pa-tag gd">확인이 필요해요</span><span class="r">' + ago(o.createdAt) + '</span></div>'
-        + '<b style="font-size:16px;line-height:1.45;display:block">' + esc(ch.name) + ' 학생이 ' + esc(daysOf(o)) + ' 외출을 신청했어요</b>'
+        + '<b style="font-size:16px;line-height:1.45;display:block">' + esc(ch.name) + ' 학생이 ' + esc(daysOf(o)) + (o.kind === 'absent' ? ' 결석(' + esc(o.academy) + ')을' : o.replaces ? ' 일정 변경을' : ' 외출을') + ' 신청했어요</b>'
         + '<div class="pa-note" style="margin-top:6px;color:var(--tx2)">' + esc(o.academy) + (o.subject ? ' · ' + esc(o.subject) : '') + ' · ' + esc(timesOf(o)) + '</div>'
         + '<div class="pa-note" style="margin-top:4px">사유: ' + esc(o.reason) + '</div>'
         + '<div class="pa-note" style="margin-top:4px">확인하시면 선생님이 승인 여부를 정해요</div>'
@@ -248,7 +248,7 @@
     var os = (P.data.outings || []).filter(function (o) { return o.status !== 'cancelled'; });
     return '<section class="pa-card"><div class="pa-h">' + ico('walk', 17) + '<b>학원 · 외출</b><span class="r"><button type="button" class="pa-b pri" data-act="onew" style="height:32px;font-size:12.5px;padding:0 12px">+ 외출 신청</button></span></div>'
       + (os.length ? os.map(function (o) {
-        return '<div class="pa-row" style="align-items:flex-start"><span class="t"><b style="font-size:14px">' + esc(o.academy) + '</b> ' + (o.kind === 'once' ? '<span class="pa-tag gd">하루 외출</span>' : '')
+        return '<div class="pa-row" style="align-items:flex-start"><span class="t"><b style="font-size:14px">' + esc(o.academy) + '</b> ' + (o.kind === 'once' ? '<span class="pa-tag gd">하루 외출</span>' : o.kind === 'absent' ? '<span class="pa-tag gd">결석·여행</span>' : '')
           + '<small>' + esc(daysOf(o)) + ' · ' + (o.status === 'approved' ? '외출 ' + esc(timesOf(o, true)) : '수업 ' + esc(timesOf(o))) + (o.kind === 'regular' && o.startDate ? ' · ' + mdK(o.startDate) + ' ~ ' + (o.endDate ? mdK(o.endDate) : '') : '') + '</small>'
           + (o.status === 'rejected' && o.reject ? '<small style="color:var(--red)">반려: ' + esc(o.reject.reason) + '</small>' : '') + '</span>' + otag(o.status) + '</div>';
       }).join('') : '<div class="pa-empty">아직 학원·외출 일정이 없어요</div>') + '</section>';

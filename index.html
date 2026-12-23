@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="/app/style.css?v=1fe844b0a9">
+<link rel="stylesheet" href="/app/style.css?v=7899f45ae6">
 <link rel="stylesheet" href="/app/hv2.css?v=4b0ba4b40a">
 <script>
 // 스플래시 화면 자동 종료 (모듈 스크립트와 독립 실행 - Firebase 로딩 실패해도 작동)
@@ -65,7 +65,7 @@
 })();
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<link rel="modulepreload" href="/app/main.js?v=5d396a1e8b">
+<link rel="modulepreload" href="/app/main.js?v=f2f51f9564">
 </head>
 <body>
 
@@ -105,7 +105,7 @@
       <input id="login-id" type="text" placeholder="아이디" style="width:100%;height:50px;padding:0 16px;background:var(--surface);border:1px solid var(--border);border-radius:10px;color:var(--tx1);font-size:14px;outline:none;margin-bottom:10px;"/>
       <input id="login-pw" type="password" placeholder="비밀번호" onkeydown="if(event.key==='Enter')doLogin()" style="width:100%;height:50px;padding:0 16px;background:var(--surface);border:1px solid var(--border);border-radius:10px;color:var(--tx1);font-size:14px;outline:none;margin-bottom:10px;"/>
       <div class="login-err" id="login-err"></div>
-      <button onclick="doLogin()" style="width:100%;height:50px;background:var(--burg);border:none;border-radius:10px;color:#fff;font-size:14px;font-weight:700;cursor:pointer;letter-spacing:1.5px;">로그인</button>
+      <button id="login-btn" onclick="doLogin()" style="width:100%;height:50px;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--burg);border:none;border-radius:10px;color:#fff;font-size:14px;font-weight:700;cursor:pointer;letter-spacing:1.5px;">로그인</button>
     </div>
   </div>
   <div class="login-brand">멘토즈 스터디카페 울산송정점</div>
@@ -1376,10 +1376,10 @@ showScreen('screen-loading');
 <script src="/deungbul.js?v=1ae598135d" defer></script>
 <script src="/wordtest.js?v=5f63636aca" defer></script>
 <script src="/examhub.js?v=a3bab62018" defer></script>
-<script src="/app/outing.js?v=323922c8bd" defer></script>
+<script src="/app/outing.js?v=5ec8375888" defer></script>
 <script src="/app/pchat.js?v=80d57d49d5" defer></script>
-<script src="/app/parent.js?v=5b8d46d67b" defer></script>
+<script src="/app/parent.js?v=a963a7e2a3" defer></script>
 
-<script type="module" src="/app/main.js?v=5d396a1e8b"></script>
+<script type="module" src="/app/main.js?v=f2f51f9564"></script>
 </body>
 </html>

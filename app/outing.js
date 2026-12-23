@@ -17,7 +17,7 @@
     parent: ['학부모 확인 대기', 'gd'], pending: ['선생님 확인 중', 'mu'], approved: ['승인', 'ok'],
     rejected: ['반려', 'no'], cancelled: ['취소', 'mu'], ended: ['종료', 'mu']
   };
-  var KIND = { regular: '정기 학원', once: '하루 외출' };
+  var KIND = { regular: '정기 학원', once: '하루 외출', absent: '결석·여행' };
   var O = { outs: {}, outUnsub: null, myOuts: {}, myOutUnsub: null, reqs: [], unsub: null, tab: 'today', week: 0, q: '', grade: 'all', sel: null, students: [], mine: [], myUnsub: null, stab: 'today', tick: null };
   window.MP_OUT = O;
 
@@ -39,12 +39,16 @@
   function isStaff() { var r = (me().profile || {}).role; return r === 'teacher' || r === 'master'; }
   function weekStart(ds) { return addD(ds, -((dowOf(ds) + 6) % 7)); }
   function gradeShort(g) { g = String(g || ''); var m = g.match(/(중|고)등학교\s*(\d)/); if (m) return m[1] + m[2]; if (/N수/.test(g)) return 'N수'; return g.slice(0, 3); }
-  function daysTxt(r) { if (r.kind === 'once') return mdDow(r.date); var ds = (r.slots || []).map(function (s) { return s.dow; }); return ORDER.filter(function (d) { return ds.indexOf(d) >= 0; }).map(function (d) { return DOW[d]; }).join('·'); }
+  function absDays(r) { if (!r.startDate) return 0; var n = 0; for (var d = r.startDate; d <= (r.endDate || r.startDate) && n < 400; d = addD(d, 1)) n++; return n; }
+  function absTxt(r) { return r.endDate && r.endDate !== r.startDate ? mdDow(r.startDate) + ' ~ ' + mdDow(r.endDate) + ' · ' + absDays(r) + '일' : mdDow(r.startDate) + ' · 하루'; }
+  /* 그 날짜에 결석(여행 등) 중인지 */
+  function absOn(r, ds) { return r.kind === 'absent' && r.status === 'approved' && r.startDate && r.startDate <= ds && ds <= (r.endDate || r.startDate); }
+  function daysTxt(r) { if (r.kind === 'absent') return absTxt(r); if (r.kind === 'once') return mdDow(r.date); var ds = (r.slots || []).map(function (s) { return s.dow; }); return ORDER.filter(function (d) { return ds.indexOf(d) >= 0; }).map(function (d) { return DOW[d]; }).join('·'); }
   function sameTimes(r) { var s = r.slots || []; return s.every(function (x) { return x.s === s[0].s && x.e === s[0].e && x.outS === s[0].outS && x.outE === s[0].outE; }); }
-  function classTxt(r) { var s = r.slots || []; if (!s.length) return ''; if (sameTimes(r)) return s[0].s + '–' + s[0].e; return s.map(function (x) { return DOW[x.dow] + ' ' + x.s + '–' + x.e; }).join(', '); }
-  function outTxt(r) { var s = r.slots || []; if (!s.length || !s[0].outS) return ''; if (sameTimes(r)) return s[0].outS + '–' + s[0].outE; return s.map(function (x) { return DOW[x.dow] + ' ' + x.outS + '–' + x.outE; }).join(', '); }
+  function classTxt(r) { if (r.kind === 'absent') return '종일 결석'; var s = r.slots || []; if (!s.length) return ''; if (sameTimes(r)) return s[0].s + '–' + s[0].e; return s.map(function (x) { return DOW[x.dow] + ' ' + x.s + '–' + x.e; }).join(', '); }
+  function outTxt(r) { if (r.kind === 'absent') return '종일 결석'; var s = r.slots || []; if (!s.length || !s[0].outS) return ''; if (sameTimes(r)) return s[0].outS + '–' + s[0].outE; return s.map(function (x) { return DOW[x.dow] + ' ' + x.outS + '–' + x.outE; }).join(', '); }
   function tName(n) { n = String(n || '선생님'); return /님$/.test(n) ? n : n + ' 선생님'; }
-  function dc(r) { return (r.kind === 'once' || sameTimes(r) ? daysTxt(r) + ' ' : '') + classTxt(r); }
+  function dc(r) { if (r.kind === 'absent') return absTxt(r); return (r.kind === 'once' || sameTimes(r) ? daysTxt(r) + ' ' : '') + classTxt(r); }
   function tag(st) { var t = ST[st] || [st, 'mu']; return '<span class="og-tag ' + t[1] + '">' + t[0] + '</span>'; }
   function blocks() { var bl = ((window.MPCore || window.MPC || {}).TT_DEFAULT) || []; try { var b2 = F().ttBlocks && F().ttBlocks(); if (b2 && b2.length) bl = b2; } catch (e) { } return bl; }
   function missedClasses(outS, outE) {
@@ -55,7 +59,7 @@
   }
   /* 그 날짜에 실제로 나가는 일정 */
   function occOn(r, ds) {
-    if (r.status !== 'approved') return null;
+    if (r.status !== 'approved' || r.kind === 'absent') return null;
     if (r.kind === 'once') { if (r.date !== ds) return null; var s0 = (r.slots || [])[0]; return s0 ? { r: r, s: s0.s, e: s0.e, outS: s0.outS || s0.s, outE: s0.outE || s0.e } : null; }
     if (r.startDate && ds < r.startDate) return null;
     if (r.endDate && ds > r.endDate) return null;
@@ -105,7 +109,10 @@
     var data = by === 'student' ? { returnedAt: Date.now(), returnedBy: 'student', returnedByName: p.name || '' } : Object.assign(base, { returnedAt: Date.now(), returnedBy: 'teacher', returnedByName: p.name || '' });
     var ref = f.doc(f.db, 'outings', outKey(o.r.id, ds));
     if (by !== 'student') return f.setDoc(ref, data, { merge: true });
-    return f.getDoc(ref).then(function (d) { return d.exists() ? f.updateDoc(ref, data) : f.setDoc(ref, Object.assign(base, data)); });
+    // 학생은 아직 없는 기록 문서를 읽을 수 없어(보안 규칙: 내 기록만 읽기) getDoc이 권한 오류로 실패했음 → 먼저 만들고, 이미 있으면 복귀 칸만 고침
+    var mine = (O.myOuts || {})[outKey(o.r.id, ds)];
+    if (mine) return f.updateDoc(ref, data);
+    return f.setDoc(ref, Object.assign(base, data)).catch(function () { return f.updateDoc(ref, data); });
   }
   function listenOuts() {
     if (O.outUnsub) return;
@@ -121,7 +128,9 @@
   function decorateCards() {
     if (!isStaff()) return;
     var occ = occsOn(O.reqs, today()), by = {};
-    occ.forEach(function (o) { var st = occState(o, outRec(O.outs, o)); if (st === 'out' || st === 'due' || st === 'late') by[o.r.studentUid] = { st: st, o: o }; });
+    var td0 = today();
+    O.reqs.forEach(function (r) { if (absOn(r, td0)) by[r.studentUid] = { st: 'abs', r: r }; });
+    occ.forEach(function (o) { var st = occState(o, outRec(O.outs, o)); if ((st === 'out' || st === 'due' || st === 'late') && !by[o.r.studentUid]) by[o.r.studentUid] = { st: st, o: o }; });
     document.querySelectorAll('.s-card').forEach(function (c) {
       var m = (c.innerHTML.match(/goToStudentComment\(&#39;|goToStudentComment\('([^'&]+)'/) || []);
       var uid = m[1]; if (!uid) { var b = c.querySelector('[onclick*="goToStudentComment"]'); if (b) { var mm = b.getAttribute('onclick').match(/goToStudentComment\('([^']+)'/); uid = mm && mm[1]; } }
@@ -129,8 +138,8 @@
       var x = uid && by[uid]; if (!x) return;
       var box = c.querySelector('.s-card-badges'); if (!box) return;
       var sp = document.createElement('span'); sp.className = 'badge og-cbadge';
-      sp.style.cssText = x.st === 'late' ? 'background:var(--red);color:#fff' : 'background:var(--burg);color:#fff';
-      sp.textContent = x.st === 'late' ? '미복귀 · ' + x.o.outE : '외출 중 · ' + x.o.outE + ' 복귀';
+      sp.style.cssText = x.st === 'abs' ? 'background:#2F4B6E;color:#fff' : x.st === 'late' ? 'background:var(--red);color:#fff' : 'background:var(--burg);color:#fff';
+      sp.textContent = x.st === 'abs' ? '결석 · ' + x.r.academy + (x.r.endDate && x.r.endDate !== td0 ? ' (~' + md(x.r.endDate) + ')' : '') : x.st === 'late' ? '미복귀 · ' + x.o.outE : '외출 중 · ' + x.o.outE + ' 복귀';
       box.insertBefore(sp, box.firstChild);
     });
   }
@@ -204,7 +213,7 @@
       '.og-req{display:flex;gap:10px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border)}.og-req:first-child{border-top:none;padding-top:2px}',
       '.og-req .t{flex:1;min-width:0}.og-req .t b{font-size:14px}.og-req .t div{font-size:12.5px;color:var(--tx2);margin-top:2px}.og-req .t small{display:block;font-size:11.5px;color:var(--tx3);margin-top:2px}',
       '.og-tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:700;white-space:nowrap;vertical-align:middle}',
-      '.og-tag.ok{background:rgba(27,107,58,.1);color:var(--green)}.og-tag.no{background:rgba(185,28,28,.09);color:var(--red)}.og-tag.mu{background:var(--surface3);color:var(--tx3)}.og-tag.gd{background:#FBEFD9;color:#7A4E0B}.og-tag.kd{background:var(--burg-l);color:var(--burg)}.og-tag.once{background:#FBEFD9;color:#7A4E0B}',
+      '.og-tag.ok{background:rgba(27,107,58,.1);color:var(--green)}.og-tag.no{background:rgba(185,28,28,.09);color:var(--red)}.og-tag.mu{background:var(--surface3);color:var(--tx3)}.og-tag.gd{background:#FBEFD9;color:#7A4E0B}.og-tag.kd{background:var(--burg-l);color:var(--burg)}.og-tag.once{background:#FBEFD9;color:#7A4E0B}.og-tag.abs{background:#E8EEF6;color:#2F4B6E}.og-seg button:disabled{opacity:.35;cursor:default}',
       '.og-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}',
       /* 주간 보드 */
       '.og-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
@@ -214,6 +223,7 @@
       '.og-chip.on{background:var(--burg);border-color:var(--burg);color:#fff}',
       '.og-wk{overflow-x:auto}',
       '.og-wk-in{min-width:700px;display:grid;grid-template-columns:44px repeat(7,minmax(0,1fr))}',
+      '.og-wk-absl{font-size:10.5px;font-weight:700;color:#2F4B6E;display:flex;align-items:flex-start;justify-content:center;padding-top:6px}.og-wk-abs{display:flex;flex-wrap:wrap;gap:3px;padding:3px 3px 6px;border-bottom:1px solid var(--border);align-content:flex-start}.og-wk-ab{font:inherit;font-size:11px;font-weight:700;border:none;border-radius:6px;padding:3px 7px;background:#E8EEF6;color:#2F4B6E;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.og-wk-h{height:30px;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:700;color:var(--tx2)}.og-wk-h.today{color:var(--burg)}',
       '.og-wk-hours{position:relative}.og-wk-hours span{position:absolute;right:6px;font-size:10.5px;color:var(--tx3);transform:translateY(-50%);font-variant-numeric:tabular-nums}',
       '.og-wk-col{position:relative;border-left:1px solid var(--border);background-image:linear-gradient(to bottom,var(--border) 1px,transparent 1px)}',
@@ -324,29 +334,32 @@
    * ===================================================== */
   function openForm(opts) {
     opts = opts || {};
-    var r = opts.req || null, asStaff = !!opts.staff;
+    var r = opts.req || null, asStaff = !!opts.staff, mode = opts.mode || (r ? 'resubmit' : 'new');
     var st = { kind: r ? r.kind : 'regular', days: {}, same: true, travel: r ? (r.travelMin != null ? r.travelMin : 20) : 20 };
     if (r) (r.slots || []).forEach(function (x) { st.days[x.dow] = { s: x.s, e: x.e }; });
     var s0 = r && r.slots && r.slots[0] || {};
     if (r && r.kind === 'regular' && !sameTimes(r)) st.same = false;
     var t = today();
-    var title = r ? '고쳐서 다시 신청' : (asStaff ? (opts.studentName + ' · 대신 등록') : '학원·외출 신청');
-    var html = '<div class="og-mh"><div><b>' + esc(title) + '</b><small>' + (asStaff ? '선생님이 등록하면 바로 승인돼요' : '선생님이 확인하고 외출 시간을 정해 줘요') + '</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
+    var title = mode === 'edit' ? (r.studentName || '') + ' · 일정 변경' : mode === 'change' ? '일정 변경 신청' : r ? '고쳐서 다시 신청' : (asStaff ? (opts.studentName + ' · 대신 등록') : '학원·외출 신청');
+    var sub = mode === 'edit' ? '고친 내용이 바로 확정되고 학생·학부모에게 알려요' : mode === 'change' ? '선생님이 승인하면 지금 일정이 새 일정으로 바뀌어요' : asStaff ? '선생님이 등록하면 바로 승인돼요' : '선생님이 확인하고 외출 시간을 정해 줘요';
+    var goTxt = mode === 'edit' ? '변경 저장' : mode === 'change' ? '변경 신청하기' : r ? '다시 신청하기' : (asStaff ? '등록하기' : '신청하기');
+    var html = '<div class="og-mh"><div><b>' + esc(title) + '</b><small>' + sub + '</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
       + '<div class="og-mb">'
-      + (r && r.reject ? '<div class="og-rej"><div class="t"><b>' + esc(r.reject.by === 'parent' ? (r.reject.byName || '학부모님') : tName(r.reject.byName)) + ':</b> ' + esc(r.reject.reason) + '</div></div>' : '')
-      + '<div><span class="og-lab">종류</span><div class="og-seg" id="ogf-kind" style="width:max-content"><button type="button" data-k="regular">정기 학원</button><button type="button" data-k="once">하루 외출</button></div></div>'
+      + (r && r.reject && mode === 'resubmit' ? '<div class="og-rej"><div class="t"><b>' + esc(r.reject.by === 'parent' ? (r.reject.byName || '학부모님') : tName(r.reject.byName)) + ':</b> ' + esc(r.reject.reason) + '</div></div>' : '')
+      + '<div><span class="og-lab">종류</span><div class="og-seg" id="ogf-kind" style="width:max-content"><button type="button" data-k="regular">정기 학원</button><button type="button" data-k="once">하루 외출</button><button type="button" data-k="absent">결석·여행</button></div></div>'
       + '<div class="og-row"><div><label class="og-lab" for="ogf-ac" id="ogf-acl">학원 이름</label><input class="og-in" id="ogf-ac" maxlength="40" value="' + esc(r ? r.academy : '') + '" placeholder="예: 탑클래스학원" style="font-weight:500;font-size:14px"></div>'
       + '<div><label class="og-lab" for="ogf-sb" id="ogf-sbl">과목·내용</label><input class="og-in" id="ogf-sb" maxlength="40" value="' + esc(r ? r.subject : '') + '" placeholder="예: 수학 미적분 선행" style="font-weight:500;font-size:14px"></div></div>'
       + '<div id="ogf-reg"><span class="og-lab">요일</span><div class="og-days" id="ogf-days">' + ORDER.map(function (d) { return '<button type="button" class="og-day" data-d="' + d + '">' + DOW[d] + '</button>'; }).join('') + '</div>'
       + '<label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--tx2);margin-top:10px;cursor:pointer"><input type="checkbox" id="ogf-same" ' + (st.same ? 'checked' : '') + ' style="accent-color:var(--burg)">요일마다 수업 시간이 같아요</label>'
       + '<div id="ogf-times" style="margin-top:8px"></div>'
-      + '<div class="og-row" style="margin-top:10px"><div><label class="og-lab" for="ogf-sd">시작일</label><input type="date" class="og-in" id="ogf-sd" value="' + esc(r && r.startDate || t) + '"></div><div><label class="og-lab" for="ogf-ed">종료일 (모르면 비워 두세요)</label><input type="date" class="og-in" id="ogf-ed" value="' + esc(r && r.endDate || '') + '"></div></div></div>'
+      + '<div class="og-row" style="margin-top:10px"><div><label class="og-lab" for="ogf-sd">시작일</label><input type="date" class="og-in" id="ogf-sd" value="' + esc(mode === 'change' && r && r.startDate < t ? t : (r && r.startDate || t)) + '"></div><div><label class="og-lab" for="ogf-ed">종료일 (모르면 비워 두세요)</label><input type="date" class="og-in" id="ogf-ed" value="' + esc(r && r.endDate || '') + '"></div></div></div>'
       + '<div id="ogf-once"><div class="og-row"><div><label class="og-lab" for="ogf-dt">날짜</label><input type="date" class="og-in" id="ogf-dt" value="' + esc(r && r.date || t) + '" min="' + t + '"></div>'
       + '<div><label class="og-lab" for="ogf-os">나가는 시각</label><input type="time" class="og-in" id="ogf-os" value="' + esc(s0.s || '') + '"></div><div><label class="og-lab" for="ogf-oe">돌아오는 시각</label><input type="time" class="og-in" id="ogf-oe" value="' + esc(s0.e || '') + '"></div></div></div>'
+      + '<div id="ogf-abs"><div class="og-row"><div><label class="og-lab" for="ogf-as">첫날</label><input type="date" class="og-in" id="ogf-as" value="' + esc(r && r.kind === 'absent' ? r.startDate : t) + '"></div><div><label class="og-lab" for="ogf-ae">마지막 날</label><input type="date" class="og-in" id="ogf-ae" value="' + esc(r && r.kind === 'absent' ? (r.endDate || r.startDate) : t) + '"></div></div><div style="font-size:12.5px;color:var(--tx3);margin-top:6px" id="ogf-absn"></div></div>'
       + '<div style="max-width:200px" id="ogf-trw"><label class="og-lab" for="ogf-tr">이동 시간 (편도, 분)</label><input type="number" class="og-in" id="ogf-tr" min="0" max="120" step="5" value="' + st.travel + '"></div>'
       + '<div><label class="og-lab" for="ogf-rs">사유</label><textarea class="og-in" id="ogf-rs" maxlength="400" placeholder="예: 겨울방학 동안 수학 선행 수업을 들어요. 학원까지 버스로 15분 걸려요.">' + esc(r ? r.reason : '') + '</textarea></div>'
       + '<div class="og-err" id="ogf-err" role="alert"></div>'
-      + '</div><div class="og-mf"><div class="note" id="ogf-note"></div><button class="og-btn ghost" data-og-close>취소</button><button class="og-btn pri" id="ogf-go">' + (r ? '다시 신청하기' : (asStaff ? '등록하기' : '신청하기')) + '</button></div>';
+      + '</div><div class="og-mf"><div class="note" id="ogf-note"></div><button class="og-btn ghost" data-og-close>취소</button><button class="og-btn pri" id="ogf-go">' + goTxt + '</button></div>';
     modal(html, function (ov) {
       var $ = function (id) { return ov.querySelector('#' + id); };
       function timesRow(key, label, v) {
@@ -361,9 +374,13 @@
         ov.querySelectorAll('#ogf-kind button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-k') === st.kind); });
         $('ogf-reg').style.display = st.kind === 'regular' ? '' : 'none';
         $('ogf-once').style.display = st.kind === 'once' ? '' : 'none';
-        $('ogf-acl').textContent = st.kind === 'regular' ? '학원 이름' : '어디에 가나요';
-        $('ogf-ac').placeholder = st.kind === 'regular' ? '예: 탑클래스학원' : '예: 병원 진료, 가족 행사';
-        $('ogf-sbl').textContent = st.kind === 'regular' ? '과목·내용' : '자세한 내용 (선택)';
+        $('ogf-abs').style.display = st.kind === 'absent' ? '' : 'none';
+        $('ogf-acl').textContent = st.kind === 'regular' ? '학원 이름' : st.kind === 'absent' ? '무슨 일정인가요' : '어디에 가나요';
+        $('ogf-ac').placeholder = st.kind === 'regular' ? '예: 탑클래스학원' : st.kind === 'absent' ? '예: 가족 여행, 대회 참가' : '예: 병원 진료, 가족 행사';
+        $('ogf-sbl').textContent = st.kind === 'regular' ? '과목·내용' : st.kind === 'absent' ? '장소·자세한 내용 (선택)' : '자세한 내용 (선택)';
+        $('ogf-sb').placeholder = st.kind === 'regular' ? '예: 수학 미적분 선행' : st.kind === 'absent' ? '예: 제주도 3박 4일' : '예: 진료 후 바로 복귀';
+        $('ogf-rs').placeholder = st.kind === 'absent' ? '예: 가족 여행으로 이 기간에는 스터디카페에 나오지 못해요.' : '예: 겨울방학 동안 수학 선행 수업을 들어요. 학원까지 버스로 15분 걸려요.';
+        absN();
         $('ogf-trw').style.display = st.kind === 'regular' ? '' : 'none';
         ov.querySelectorAll('#ogf-days .og-day').forEach(function (b) { b.classList.toggle('on', !!st.days[b.getAttribute('data-d')]); b.setAttribute('aria-pressed', !!st.days[b.getAttribute('data-d')]); });
         var keys = ORDER.filter(function (d) { return st.days[d]; });
@@ -371,9 +388,13 @@
         if (!keys.length) box.innerHTML = '<div style="font-size:12.5px;color:var(--tx3)">학원 가는 요일을 눌러 주세요</div>';
         else if (st.same) { var v = st.days[keys[0]]; box.innerHTML = timesRow('all', '수업', v); }
         else box.innerHTML = keys.map(function (d) { return timesRow(String(d), DOW[d] + '요일', st.days[d]); }).join('');
-        var note = st.kind === 'once' && !asStaff ? ((me().profile || {}).parents || []).length ? '하루 외출은 학부모님이 확인한 뒤 선생님이 승인해요' : '' : (st.kind === 'regular' && !asStaff ? '선생님이 승인하면 학부모님께도 알려요' : '');
+        var note = mode === 'edit' ? '' : (st.kind === 'once' || st.kind === 'absent') && !asStaff ? ((me().profile || {}).parents || []).length ? '하루 외출은 학부모님이 확인한 뒤 선생님이 승인해요' : '' : (st.kind === 'regular' && !asStaff ? '선생님이 승인하면 학부모님께도 알려요' : '');
         $('ogf-note').textContent = note;
       }
+      function absN() { var a = $('ogf-as').value, b = $('ogf-ae').value; $('ogf-absn').textContent = a && b && b >= a ? '종일 결석 ' + absDays({ startDate: a, endDate: b }) + '일 · 이 기간엔 플래너 미제출 벌점이 없어요' : ''; }
+      $('ogf-as').addEventListener('change', function () { if ($('ogf-ae').value < this.value) $('ogf-ae').value = this.value; absN(); });
+      $('ogf-ae').addEventListener('change', absN);
+      if (mode === 'edit' || mode === 'change') ov.querySelectorAll('#ogf-kind button').forEach(function (b) { if (b.getAttribute('data-k') !== st.kind) b.disabled = true; });
       ov.querySelector('#ogf-kind').addEventListener('click', function (e) { var b = e.target.closest('[data-k]'); if (!b) return; readTimes(); st.kind = b.getAttribute('data-k'); draw(); });
       ov.querySelector('#ogf-days').addEventListener('click', function (e) {
         var b = e.target.closest('[data-d]'); if (!b) return; readTimes();
@@ -389,7 +410,7 @@
         var err = $('ogf-err'); err.textContent = '';
         var ac = $('ogf-ac').value.trim(), sb = $('ogf-sb').value.trim(), rs = $('ogf-rs').value.trim();
         var travel = Math.max(0, Math.min(120, parseInt($('ogf-tr').value, 10) || 0));
-        if (!ac) { err.textContent = st.kind === 'regular' ? '학원 이름을 적어 주세요.' : '어디에 가는지 적어 주세요.'; return; }
+        if (!ac) { err.textContent = st.kind === 'regular' ? '학원 이름을 적어 주세요.' : st.kind === 'absent' ? '무슨 일정인지 적어 주세요.' : '어디에 가는지 적어 주세요.'; return; }
         var slots = [], data;
         if (st.kind === 'regular') {
           var ks = ORDER.filter(function (d) { return st.days[d]; });
@@ -399,6 +420,13 @@
           if (!sd) { err.textContent = '시작일을 골라 주세요.'; return; }
           if (ed && ed < sd) { err.textContent = '종료일이 시작일보다 빨라요.'; return; }
           data = { kind: 'regular', academy: ac, subject: sb, slots: slots, startDate: sd, endDate: ed || null, date: null, travelMin: travel };
+        } else if (st.kind === 'absent') {
+          var as = $('ogf-as').value, ae = $('ogf-ae').value;
+          if (!as || !ae) { err.textContent = '첫날과 마지막 날을 골라 주세요.'; return; }
+          if (ae < as) { err.textContent = '마지막 날이 첫날보다 빨라요.'; return; }
+          if (ae < today() && !asStaff) { err.textContent = '지난 날짜는 신청할 수 없어요.'; return; }
+          if (absDays({ startDate: as, endDate: ae }) > 60) { err.textContent = '한 번에 60일까지 신청할 수 있어요.'; return; }
+          data = { kind: 'absent', academy: ac, subject: sb, slots: [], startDate: as, endDate: ae, date: null, travelMin: 0 };
         } else {
           var dt = $('ogf-dt').value, os = $('ogf-os').value, oe = $('ogf-oe').value;
           if (!dt) { err.textContent = '날짜를 골라 주세요.'; return; }
@@ -419,7 +447,7 @@
   function submitStudent(data, prev) {
     var f = F(), m = me(), p = m.profile || {};
     var parents = p.parents || [];
-    var needParent = data.kind === 'once' && parents.length > 0;
+    var needParent = (data.kind === 'once' || data.kind === 'absent') && parents.length > 0;
     // 같은 사유 재신청 불가 확인
     var bk = blockKey(data.kind, data.academy);
     var blocked = (O.mine || []).filter(function (x) { return x.status === 'rejected' && x.reject && x.reject.mode === 'blocked' && !x.reject.unblocked && blockKey(x.kind, x.academy) === bk && (!prev || x.id !== prev.id); })[0];
@@ -439,11 +467,50 @@
     }
     return job.then(function () {
       var what = data.kind === 'once' ? mdDow(data.date) + ' ' + data.academy : data.academy + ' (' + daysTxt(data) + ')';
-      if (needParent) { push(parents, '자녀 외출 확인이 필요해요', (p.name || '자녀') + ' · ' + what + ' 외출을 신청했어요'); return '학부모님 확인을 기다리고 있어요'; }
+      if (needParent) { push(parents, data.kind === 'absent' ? '자녀 결석 일정 확인이 필요해요' : '자녀 외출 확인이 필요해요', (p.name || '자녀') + ' · ' + what + (data.kind === 'absent' ? ' 결석을 신청했어요' : ' 외출을 신청했어요')); return '학부모님 확인을 기다리고 있어요'; }
       if (data.kind === 'regular' && parents.length) push(parents, '자녀가 학원 일정을 신청했어요', (p.name || '자녀') + ' · ' + what);
       staffUids().then(function (u) { push(u, '외출 신청이 들어왔어요', (p.name || '학생') + ' · ' + what); });
       return '신청했어요. 선생님이 확인하면 알려 드려요';
     });
+  }
+
+  /* 학생: 승인된 일정 변경 신청 — 새 신청서(replaces)로 내고, 선생님이 승인하면 지금 일정이 새 일정으로 바뀜 */
+  function submitChange(data, prev) {
+    var f = F(), m = me(), p = m.profile || {};
+    var parents = p.parents || [];
+    var needParent = (data.kind === 'once' || data.kind === 'absent') && parents.length > 0;
+    if ((O.mine || []).some(function (x) { return x.replaces === prev.id && (x.status === 'pending' || x.status === 'parent'); })) return Promise.reject(new Error('이 일정은 이미 변경 신청 중이에요. 선생님 확인을 기다려 주세요.'));
+    var doc = Object.assign({}, data, {
+      status: needParent ? 'parent' : 'pending', needParent: needParent, parentOk: null, replaces: prev.id,
+      branch: m.branch, studentUid: m.uid, studentName: p.name || '', studentGrade: p.grade || '',
+      by: { uid: m.uid, role: 'student', name: p.name || '' }, reject: null, history: [hist('일정 변경 신청')], createdAt: f.serverTimestamp(), updatedAt: f.serverTimestamp()
+    });
+    return f.addDoc(f.collection(f.db, 'outingRequests'), doc).then(function () {
+      var what = data.academy + ' · ' + daysTxt(data);
+      if (needParent) { push(parents, '자녀 일정 변경 확인이 필요해요', (p.name || '자녀') + ' · ' + what); return '학부모님 확인을 기다리고 있어요'; }
+      staffUids().then(function (u) { push(u, '일정 변경 신청이 들어왔어요', (p.name || '학생') + ' · ' + what); });
+      return '변경 신청했어요. 선생님이 승인하면 새 일정으로 바뀌어요';
+    });
+  }
+  /* 선생님: 승인된 일정 바로 고치기 */
+  function submitStaffEdit(data, prev) {
+    var f = F(), m = me(), p = m.profile || {};
+    var doc = Object.assign({}, data, { status: 'approved', decidedBy: m.uid, decidedByName: p.name || '', decidedAt: f.serverTimestamp(), updatedAt: f.serverTimestamp(),
+      history: (prev.history || []).concat([hist('선생님이 일정 변경 (전: ' + dc(prev) + ')')]) });
+    return f.updateDoc(f.doc(f.db, 'outingRequests', prev.id), doc).then(function () {
+      withParents(prev.studentUid).then(function (us) { push(us, '학원·외출 일정이 바뀌었어요', data.academy + ' · ' + daysTxt(data) + (data.kind === 'absent' ? '' : ' ' + outTxt(data))); });
+      return '일정을 바꿨어요';
+    });
+  }
+  /* 변경 신청이 승인되면 이전 일정을 끝냄 */
+  function retireOld(newReq) {
+    var old = O.reqs.filter(function (x) { return x.id === newReq.replaces; })[0];
+    if (!old || old.status !== 'approved') return Promise.resolve();
+    var f = F(), upd = { updatedAt: f.serverTimestamp(), history: (old.history || []).concat([hist('변경 신청 승인 → 새 일정으로 바뀜')]) };
+    var y = old.kind === 'regular' && newReq.startDate ? addD(newReq.startDate, -1) : null;
+    if (y && old.startDate && y >= old.startDate) { upd.endDate = old.endDate && old.endDate < y ? old.endDate : y; if (upd.endDate < today()) upd.status = 'ended'; /* 새 일정이 나중에 시작하면 그 전날까지는 지금 일정 그대로 */ }
+    else upd.status = 'cancelled';
+    return f.updateDoc(f.doc(f.db, 'outingRequests', old.id), upd);
   }
 
   /* 선생님 대신 등록 → 바로 승인 */
@@ -471,36 +538,40 @@
     var canDecide = r.status === 'pending' || r.status === 'parent';
     var waitParent = r.status === 'parent';
     var who = r.by && r.by.role === 'parent' ? '학부모(' + esc(r.by.name) + ')' : r.by && (r.by.role === 'teacher' || r.by.role === 'master') ? esc(r.by.name) + ' 선생님' : '학생';
-    var pState = r.kind === 'once' ? (r.parentOk ? '학부모 확인 완료(' + esc(r.parentOk.name || '') + ')' : r.needParent ? '학부모 확인 대기 중' : (r.by && r.by.role === 'parent' ? '학부모 신청이라 확인 필요 없음' : '연결된 학부모 계정 없음')) : '정기 학원 · 학부모에게는 알림만';
-    var html = '<div class="og-mh"><div class="og-av lg">' + esc((r.studentName || '?').slice(0, 1)) + '</div><div style="min-width:0"><b>' + esc(r.studentName) + '</b> <span style="font-size:12.5px;color:var(--tx3)">' + esc(gradeShort(r.studentGrade)) + '</span> <span class="og-tag ' + (r.kind === 'once' ? 'once' : 'kd') + '">' + KIND[r.kind] + '</span> ' + tag(r.status)
+    var oldR = r.replaces ? O.reqs.filter(function (x) { return x.id === r.replaces; })[0] : null;
+    var isAbs = r.kind === 'absent';
+    var pState = r.kind === 'once' || isAbs ? (r.parentOk ? '학부모 확인 완료(' + esc(r.parentOk.name || '') + ')' : r.needParent ? '학부모 확인 대기 중' : (r.by && r.by.role === 'parent' ? '학부모 신청이라 확인 필요 없음' : '연결된 학부모 계정 없음')) : '정기 학원 · 학부모에게는 알림만';
+    var html = '<div class="og-mh"><div class="og-av lg">' + esc((r.studentName || '?').slice(0, 1)) + '</div><div style="min-width:0"><b>' + esc(r.studentName) + '</b> <span style="font-size:12.5px;color:var(--tx3)">' + esc(gradeShort(r.studentGrade)) + '</span> <span class="og-tag ' + (r.kind === 'once' ? 'once' : isAbs ? 'abs' : 'kd') + '">' + KIND[r.kind] + '</span> ' + (r.replaces ? '<span class="og-tag gd">변경 신청</span> ' : '') + tag(r.status)
       + '<small>' + who + ' 신청 · ' + ago(r.createdAt) + ' · ' + pState + '</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
       + '<div class="og-mb">'
-      + '<div class="og-grid"><div class="og-f"><span>' + (r.kind === 'once' ? '장소' : '학원') + '</span><b>' + esc(r.academy) + '</b></div>'
-      + (r.subject ? '<div class="og-f"><span>' + (r.kind === 'once' ? '내용' : '과목') + '</span><b>' + esc(r.subject) + '</b></div>' : '')
-      + '<div class="og-f"><span>' + (r.kind === 'once' ? '날짜 · 시간' : '요일 · 수업') + '</span><b>' + esc(dc(r)) + '</b></div>'
+      + (oldR ? '<div class="og-box" style="background:#FBF6EC"><span>지금 일정 (승인하면 이 일정이 새 일정으로 바뀌어요)</span>' + esc(oldR.academy) + ' · ' + esc(dc(oldR)) + (oldR.kind === 'absent' ? '' : ' · 외출 ' + esc(outTxt(oldR))) + '</div>' : '')
+      + '<div class="og-grid"><div class="og-f"><span>' + (isAbs ? '일정' : r.kind === 'once' ? '장소' : '학원') + '</span><b>' + esc(r.academy) + '</b></div>'
+      + (r.subject ? '<div class="og-f"><span>' + (r.kind === 'regular' ? '과목' : '내용') + '</span><b>' + esc(r.subject) + '</b></div>' : '')
+      + '<div class="og-f"><span>' + (isAbs ? '결석 기간' : r.kind === 'once' ? '날짜 · 시간' : '요일 · 수업') + '</span><b>' + esc(dc(r)) + '</b></div>'
       + (r.kind === 'regular' ? '<div class="og-f"><span>기간</span><b>' + md(r.startDate) + ' ~ ' + (r.endDate ? md(r.endDate) : '종료일 없음') + '</b></div>' : '') + '</div>'
       + '<div class="og-box"><span>사유</span>' + esc(r.reason) + '</div>'
       + (r.prevReject ? '<div class="og-rej"><div class="t"><b>지난 반려 (' + esc(r.prevReject.byName || '') + '):</b> ' + esc(r.prevReject.reason) + '</div></div>' : '')
-      + (canDecide ? '<div><div class="og-sec">외출 시간 정하기<small>' + (r.kind === 'regular' ? '수업 시간 + 이동 ' + (r.travelMin || 0) + '분으로 미리 채웠어요' : '신청한 시간 그대로 채웠어요') + '</small></div>'
+      + (canDecide && isAbs ? '<div class="og-box"><span>확인</span>종일 결석이라 정할 외출 시간이 없어요. 승인하면 이 기간 학생 현황·외출 관리에 결석으로 보이고, 플래너 미제출 벌점이 생기지 않아요.</div>' : '')
+      + (canDecide && !isAbs ? '<div><div class="og-sec">외출 시간 정하기<small>' + (r.kind === 'regular' ? '수업 시간 + 이동 ' + (r.travelMin || 0) + '분으로 미리 채웠어요' : '신청한 시간 그대로 채웠어요') + '</small></div>'
         + '<div id="ogr-slots" style="margin-top:6px">' + slots.map(function (x, i) {
           return '<div class="og-slot"><div class="d"><b>' + (r.kind === 'once' ? md(r.date) : DOW[x.dow] + '요일') + '</b><small>수업 ' + x.s + '–' + x.e + '</small></div>'
             + '<div><label class="og-lab" for="ogr-s' + i + '">나가는 시각</label><input type="time" class="og-in" id="ogr-s' + i + '" data-i="' + i + '" data-k="outS" value="' + x.outS + '"></div>'
             + '<div><label class="og-lab" for="ogr-e' + i + '">돌아오는 시각</label><input type="time" class="og-in" id="ogr-e' + i + '" data-i="' + i + '" data-k="outE" value="' + x.outE + '"></div>'
             + '<div class="miss" data-miss="' + i + '"></div></div>';
         }).join('') + '</div>'
-        + (r.kind === 'regular' && slots.length > 1 ? '<button type="button" class="og-btn soft" id="ogr-copy" style="height:32px;font-size:12px;margin-top:4px">첫 요일 시간을 모든 요일에 똑같이</button>' : '') + '</div>'
-        + '<div id="ogr-rej" hidden><div class="og-sec" style="margin-bottom:8px">반려하기</div>'
+        + (r.kind === 'regular' && slots.length > 1 ? '<button type="button" class="og-btn soft" id="ogr-copy" style="height:32px;font-size:12px;margin-top:4px">첫 요일 시간을 모든 요일에 똑같이</button>' : '') + '</div>' : '')
+      + (canDecide ? '<div id="ogr-rej" hidden><div class="og-sec" style="margin-bottom:8px">반려하기</div>'
         + '<label class="og-lab" for="ogr-rs">반려 사유 (학생·학부모에게 보여요)</label><textarea class="og-in" id="ogr-rs" maxlength="300" placeholder="예: 금요일 7·8교시는 모의고사 풀이라 빠질 수 없어요. 다른 요일로 신청해 주세요."></textarea>'
         + '<div class="og-radio" style="margin-top:10px" id="ogr-mode"><label class="on"><input type="radio" name="ogr-mode" value="resubmit" checked><span>고쳐서 다시 신청할 수 있어요<small>학생·학부모가 내용을 고쳐 이 신청서를 다시 올려요</small></span></label>'
         + '<label><input type="radio" name="ogr-mode" value="blocked"><span>같은 내용으로는 다시 신청할 수 없어요<small>상담 후 선생님이 풀어 줄 때까지 같은 학원·외출은 신청이 막혀요</small></span></label></div></div>'
-        : (r.status === 'approved' ? '<div class="og-grid"><div class="og-f"><span>확정된 외출 시간</span><b>' + esc(outTxt(r)) + '</b></div><div class="og-f"><span>승인</span><b>' + esc(r.decidedByName || '') + ' · ' + ago(r.decidedAt) + '</b></div></div>' : '')
+        : (r.status === 'approved' && !isAbs ? '<div class="og-grid"><div class="og-f"><span>확정된 외출 시간</span><b>' + esc(outTxt(r)) + '</b></div><div class="og-f"><span>승인</span><b>' + esc(r.decidedByName || '') + ' · ' + ago(r.decidedAt) + '</b></div></div>' : '')
         + (r.reject ? '<div class="og-rej"><div class="t"><b>반려 (' + esc(r.reject.byName || '') + ', ' + (r.reject.mode === 'blocked' ? '재신청 불가' + (r.reject.unblocked ? ' → 풀어 줌' : '') : '재신청 가능') + '):</b> ' + esc(r.reject.reason) + '</div></div>' : ''))
       + ((r.history || []).length ? '<div class="og-hist">' + r.history.slice(-6).map(function (h) { var d = new Date(h.at); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ' · ' + esc(h.what) + (h.by ? ' · ' + esc(h.by) : ''); }).join('<br>') + '</div>' : '')
       + '<div class="og-err" id="ogr-err" role="alert"></div></div>'
-      + '<div class="og-mf"><div class="note" id="ogr-note">' + (canDecide ? (waitParent ? '학부모님이 아직 확인하지 않았어요. 확인 후에 승인할 수 있어요.' : '승인하면 학생' + (r.kind === 'regular' ? '·학부모' : '') + '에게 알림이 가요') : '') + '</div>'
-      + (canDecide ? '<button class="og-btn" id="ogr-rejb">반려…</button><button class="og-btn pri" id="ogr-ok"' + (waitParent ? ' disabled' : '') + '>이 시간으로 승인</button>'
+      + '<div class="og-mf"><div class="note" id="ogr-note">' + (canDecide ? (waitParent ? '학부모님이 아직 확인하지 않았어요. 확인 후에 승인할 수 있어요.' : '승인하면 학생' + (r.kind === 'regular' || isAbs ? '·학부모' : '') + '에게 알림이 가요') : (r.status === 'approved' ? '승인된 일정도 [일정 변경]으로 고칠 수 있어요' : '')) + '</div>'
+      + (canDecide ? '<button class="og-btn" id="ogr-rejb">반려…</button><button class="og-btn pri" id="ogr-ok"' + (waitParent ? ' disabled' : '') + '>' + (isAbs ? '결석 승인' : r.replaces ? '이 시간으로 변경 승인' : '이 시간으로 승인') + '</button>'
         : (r.status === 'approved' && r.kind === 'regular' ? '<button class="og-btn" id="ogr-end">이 학원 그만 다녀요(종료)</button>' : '')
-        + (r.status === 'approved' ? '<button class="og-btn" id="ogr-cancel">승인 취소</button>' : '')
+        + (r.status === 'approved' ? '<button class="og-btn" id="ogr-cancel">승인 취소</button><button class="og-btn pri" id="ogr-edit">' + ico('cal', 15) + '일정 변경</button>' : '')
         + (r.status === 'rejected' && r.reject && r.reject.mode === 'blocked' && !r.reject.unblocked ? '<button class="og-btn pri" id="ogr-unblock">다시 신청할 수 있게 풀어 주기</button>' : '')
         + '<button class="og-btn ghost" data-og-close>닫기</button>') + '</div>';
     modal(html, function (ov) {
@@ -516,8 +587,9 @@
       if ($('#ogr-ok')) $('#ogr-ok').onclick = function () {
         for (var i = 0; i < slots.length; i++) if (!slots[i].outS || !slots[i].outE || toM(slots[i].outE) <= toM(slots[i].outS)) { $('#ogr-err').textContent = '외출 시간을 확인해 주세요.'; return; }
         this.disabled = true;
-        f.updateDoc(ref, { status: 'approved', slots: slots, reject: null, decidedBy: m.uid, decidedByName: p.name || '', decidedAt: f.serverTimestamp(), updatedAt: f.serverTimestamp(), history: (r.history || []).concat([hist('승인 · ' + outTxt({ slots: slots, kind: r.kind }))]) })
-          .then(function () { done('승인했어요', { parents: true, t: '외출이 승인됐어요', b: r.academy + ' · ' + (r.kind === 'once' ? mdDow(r.date) + ' ' : daysTxt(r) + ' ') + outTxt({ slots: slots, kind: r.kind }) }); }, fail);
+        f.updateDoc(ref, { status: 'approved', slots: slots, reject: null, decidedBy: m.uid, decidedByName: p.name || '', decidedAt: f.serverTimestamp(), updatedAt: f.serverTimestamp(), history: (r.history || []).concat([hist((r.replaces ? '변경 승인 · ' : '승인 · ') + outTxt({ slots: slots, kind: r.kind }))]) })
+          .then(function () { return r.replaces ? retireOld(r) : null; })
+          .then(function () { done(r.replaces ? '변경을 승인했어요. 새 일정으로 바뀌었어요' : '승인했어요', { parents: true, t: isAbs ? '결석 일정이 승인됐어요' : r.replaces ? '일정 변경이 승인됐어요' : '외출이 승인됐어요', b: r.academy + ' · ' + (r.kind === 'once' ? mdDow(r.date) + ' ' : daysTxt(r) + ' ') + (isAbs ? '' : outTxt({ slots: slots, kind: r.kind })) }); }, fail);
       };
       if ($('#ogr-rejb')) $('#ogr-rejb').onclick = function () {
         var box = $('#ogr-rej');
@@ -536,6 +608,7 @@
       if ($('#ogr-cancel')) $('#ogr-cancel').onclick = function () {
         f.updateDoc(ref, { status: 'pending', updatedAt: f.serverTimestamp(), history: (r.history || []).concat([hist('승인 취소 → 다시 검토')]) }).then(function () { done('승인을 취소했어요. 다시 검토할 수 있어요'); }, fail);
       };
+      if ($('#ogr-edit')) $('#ogr-edit').onclick = function () { closeModal(); openForm({ req: r, staff: true, mode: 'edit', onSubmit: submitStaffEdit }); };
       if ($('#ogr-unblock')) $('#ogr-unblock').onclick = function () {
         f.updateDoc(ref, { 'reject.unblocked': true, 'reject.mode': 'resubmit', updatedAt: f.serverTimestamp(), history: (r.history || []).concat([hist('재신청 허용')]) })
           .then(function () { done('이제 고쳐서 다시 신청할 수 있어요', { t: '외출 다시 신청이 가능해졌어요', b: r.academy + ' · 선생님이 다시 신청할 수 있게 풀어 줬어요' }); }, fail);
@@ -630,7 +703,14 @@
         + '<small>' + (r.by && r.by.role === 'parent' ? '학부모 신청' : r.status === 'parent' ? '학생 신청 · 학부모 확인 대기' : r.parentOk ? '학생 신청 · 학부모 확인 완료' : '학생 신청') + ' · ' + ago(r.createdAt) + '</small></div>'
         + '<button class="og-btn ' + (r.status === 'parent' ? '' : 'pri') + '" data-rev="' + r.id + '" style="height:34px;padding:0 12px">검토</button></div>';
     }).join('') : '<div class="og-empty" style="padding:16px 4px">대기 중인 신청이 없어요</div>') + '</div>';
-    return h + '<div class="og-main">' + tl + '<div class="og-side">' + side + '</div></div>';
+    var absL = O.reqs.filter(function (r) { return absOn(r, td); }).sort(function (a, b) { return (a.studentName || '').localeCompare(b.studentName || '', 'ko'); });
+    var absNext = O.reqs.filter(function (r) { return r.kind === 'absent' && r.status === 'approved' && r.startDate > td && r.startDate <= addD(td, 7); }).sort(function (a, b) { return a.startDate < b.startDate ? -1 : 1; });
+    var absCard = absL.length || absNext.length ? '<div class="og-card"><h3>결석 · 여행 <span class="og-tag abs">오늘 ' + absL.length + '명</span></h3>'
+      + absL.concat(absNext).map(function (r) {
+        var now0 = absOn(r, td);
+        return '<div class="og-req"><span class="og-av' + (now0 ? '' : ' mu') + '" style="' + (now0 ? 'background:#E8EEF6;color:#2F4B6E' : '') + '">' + esc((r.studentName || '?').slice(0, 1)) + '</span><div class="t"><b>' + esc(r.studentName) + '</b><div>' + esc(r.academy) + '</div><div>' + esc(absTxt(r)) + '</div>' + (now0 ? '' : '<small>곧 시작</small>') + '</div><button class="og-btn" data-rev="' + r.id + '" style="height:34px;padding:0 12px">자세히</button></div>';
+      }).join('') + '</div>' : '';
+    return h + '<div class="og-main">' + tl + '<div class="og-side">' + side + absCard + '</div></div>';
   }
 
   function alertCard(o) {
@@ -860,6 +940,13 @@
       + '<span style="margin-left:auto;display:flex;align-items:center;gap:6px"><button class="og-btn" data-wk="-1" aria-label="지난주" style="width:38px;padding:0">' + ico('chevL', 16) + '</button><b style="font-size:13.5px;min-width:120px;text-align:center">' + md(e1) + ' ~ ' + md(e7) + '</b><button class="og-btn" data-wk="1" aria-label="다음 주" style="width:38px;padding:0">' + ico('chevR', 16) + '</button>' + (O.week ? '<button class="og-btn soft" data-wk="0">이번 주</button>' : '') + '</span></div>';
     var grid = '<div class="og-card og-wk"><h3>주간 학원 시간표<span class="r">학원 다니는 학생 ' + Object.keys(studs).length + '명 · 외출 시간 기준</span></h3><div class="og-wk-in"><div></div>'
       + days.map(function (d) { return '<div class="og-wk-h' + (d === td ? ' today' : '') + '">' + DOW[dowOf(d)] + ' ' + (+d.split('-')[2]) + '</div>'; }).join('')
+      + (function () {
+        var any = false, cells = days.map(function (d) {
+          var a = list.filter(function (r) { return absOn(r, d); }); if (a.length) any = true;
+          return '<div class="og-wk-abs">' + a.map(function (r) { return '<button type="button" class="og-wk-ab" data-rev="' + r.id + '" title="' + esc(r.studentName + ' · ' + r.academy + ' · ' + absTxt(r)) + '">' + esc(r.studentName) + '</button>'; }).join('') + '</div>';
+        });
+        return any ? '<div class="og-wk-absl">결석</div>' + cells.join('') : '';
+      })()
       + '<div class="og-wk-hours" style="height:' + H + 'px">' + (function () { var s = ''; for (var t = lo; t <= hi; t += 60) s += '<span style="top:' + ((t - lo) / 60 * PX) + 'px">' + fromM(t) + '</span>'; return s; })() + '</div>'
       + days.map(function (d, di) {
         var mine = ev.filter(function (x) { return x.di === di; }).sort(function (a, b) { return toM(a.o.outS) - toM(b.o.outS); });
@@ -878,7 +965,7 @@
     if (!O.sel) return '<div class="og-card"><h3>학생별 일정</h3><div class="og-empty" style="padding:14px 4px">시간표에서 일정을 누르면 그 학생의 학원·외출이 여기에 보여요.<br><br><button class="og-btn soft" data-og="new">' + ico('plus', 15) + '학생 골라 대신 등록</button></div></div>';
     var s = stuOf(O.sel) || {}, list = O.reqs.filter(function (r) { return r.studentUid === O.sel; });
     var name = s.name || (list[0] && list[0].studentName) || '';
-    var order = { approved: 0, pending: 1, parent: 1, rejected: 2, ended: 3, cancelled: 4 };
+    var order = { approved: 1, pending: 2, parent: 2, rejected: 3, ended: 4, cancelled: 5 };
     list.sort(function (a, b) { return (order[a.status] || 9) - (order[b.status] || 9) || ms(b.createdAt) - ms(a.createdAt); });
     return '<div class="og-card"><h3><span class="og-av lg">' + esc(name.slice(0, 1)) + '</span><span style="min-width:0">' + esc(name) + '<small style="display:block;font-size:12px;font-weight:500;color:var(--tx3)">' + esc(gradeShort(s.grade)) + ((s.parents || []).length ? ' · 학부모 ' + s.parents.length + '명 연결' : '') + '</small></span><span class="r"><button class="og-x" data-og="unsel" aria-label="닫기">' + ico('x', 16) + '</button></span></h3>'
       + (list.length ? list.slice(0, 12).map(function (r) {
@@ -1005,6 +1092,8 @@
     var cur = occ.filter(function (o) { var x = stOf(o); return x === 'out' || x === 'due' || x === 'late'; })[0];
     var next = occ.filter(function (o) { return stOf(o) === 'before'; })[0];
     var h = '';
+    var ab = O.mine.filter(function (r) { return absOn(r, td); })[0];
+    if (ab) h += '<div class="og-hero next"><div style="width:52px;height:52px;border-radius:14px;background:#E8EEF6;color:#2F4B6E;display:flex;align-items:center;justify-content:center;flex:none">' + ico('cal', 26) + '</div><div style="min-width:0"><div class="k" style="color:#2F4B6E">오늘은 결석 일정이에요</div><h4>' + esc(ab.academy) + (ab.subject ? ' ' + esc(ab.subject) : '') + '</h4><p style="color:var(--tx3)">' + esc(absTxt(ab)) + ' · 플래너 미제출 벌점 없음</p></div></div>';
     if (cur && stOf(cur) !== 'out') {
       var over = now - toM(cur.outE);
       h += '<div class="og-hero" style="' + (over >= 15 ? 'background:linear-gradient(150deg,#C62828,#8E1B1B)' : '') + '"><div style="min-width:0;flex:1"><div class="k">' + (over > 0 ? '복귀 시각이 ' + over + '분 지났어요' : '돌아올 시간이에요') + '</div><h4>' + esc(cur.r.academy) + '</h4><p>' + cur.outE + '까지 돌아오기로 했어요. 도착하면 눌러 주세요.</p>'
@@ -1034,7 +1123,7 @@
     return h;
   }
   function vMine() {
-    var order = { approved: 0, parent: 1, pending: 1, rejected: 2, ended: 3, cancelled: 4 };
+    var order = { approved: 1, parent: 2, pending: 2, rejected: 3, ended: 4, cancelled: 5 };
     var list = O.mine.filter(function (r) { return r.status !== 'cancelled' || (Date.now() - ms(r.updatedAt)) < 7 * 864e5; }).sort(function (a, b) { return (order[a.status] || 9) - (order[b.status] || 9) || ms(b.createdAt) - ms(a.createdAt); });
     var td = today();
     list = list.filter(function (r) { return !(r.kind === 'once' && r.status === 'approved' && r.date < addD(td, -7)); });
@@ -1045,19 +1134,37 @@
         var ds = (r.slots || []).map(function (x) { return x.dow; });
         var rej = r.status === 'rejected' && r.reject;
         var canRe = rej && (r.reject.mode === 'resubmit' || r.reject.unblocked);
-        return '<div class="og-card og-sc"><div class="top"><b>' + esc(r.academy) + '</b>' + (r.kind === 'once' ? '<span class="og-tag once">하루 외출</span>' : '') + tag(r.status) + '</div>'
+        var chg = O.mine.filter(function (x) { return x.replaces === r.id && (x.status === 'pending' || x.status === 'parent'); })[0];
+        if (r.kind === 'absent') return '<div class="og-card og-sc"><div class="top"><b>' + esc(r.academy) + '</b><span class="og-tag abs">결석·여행</span>' + (r.replaces && r.status !== 'approved' ? '<span class="og-tag gd">변경 신청</span>' : '') + tag(r.status) + '</div>'
+          + (r.subject ? '<div class="sub">' + esc(r.subject) + '</div>' : '')
+          + '<div class="tm"><div><span>기간</span><b>' + esc(absTxt(r)) + '</b></div></div>'
+          + (rej ? '<div class="og-rej"><div class="t"><b>' + esc(r.reject.by === 'parent' ? (r.reject.byName || '학부모님') : tName(r.reject.byName)) + ':</b> ' + esc(r.reject.reason) + (canRe ? '' : '<br><span style="color:var(--red)">같은 내용으로는 다시 신청할 수 없어요. 선생님과 상담해 주세요.</span>') + '</div>' + (canRe ? '<button class="og-btn pri" data-re="' + r.id + '" style="height:36px;font-size:12.5px">고쳐서 다시 신청</button>' : '') + '</div>' : '')
+          + chgRow(r, chg) + waitRow(r) + '</div>';
+        return '<div class="og-card og-sc"><div class="top"><b>' + esc(r.academy) + '</b>' + (r.kind === 'once' ? '<span class="og-tag once">하루 외출</span>' : '') + (r.replaces && r.status !== 'approved' ? '<span class="og-tag gd">변경 신청</span>' : '') + tag(r.status) + '</div>'
           + (r.subject ? '<div class="sub">' + esc(r.subject) + '</div>' : '')
           + (r.kind === 'regular' ? '<div class="og-days">' + ORDER.map(function (d) { return '<span class="og-day sm' + (ds.indexOf(d) >= 0 ? ' on' : ' off') + '">' + DOW[d] + '</span>'; }).join('') + '</div>' : '<div class="sub">' + esc(mdDow(r.date)) + '</div>')
           + '<div class="tm"><div><span>' + (r.kind === 'once' ? '신청 시간' : '수업') + '</span><b>' + esc(classTxt(r)) + '</b></div>' + (r.status === 'approved' ? '<div class="o"><span>외출</span><b>' + esc(outTxt(r)) + '</b></div>' : '') + '</div>'
           + (r.kind === 'regular' ? '<div class="sub">' + md(r.startDate) + ' ~ ' + (r.endDate ? md(r.endDate) : '') + '</div>' : '')
           + (rej ? '<div class="og-rej"><div class="t"><b>' + esc(r.reject.by === 'parent' ? (r.reject.byName || '학부모님') : tName(r.reject.byName)) + ':</b> ' + esc(r.reject.reason) + (canRe ? '' : '<br><span style="color:var(--red)">같은 내용으로는 다시 신청할 수 없어요. 선생님과 상담해 주세요.</span>') + '</div>' + (canRe ? '<button class="og-btn pri" data-re="' + r.id + '" style="height:36px;font-size:12.5px">고쳐서 다시 신청</button>' : '') + '</div>' : '')
-          + (r.status === 'parent' || r.status === 'pending' ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="sub">' + (r.status === 'parent' ? '학부모님이 확인하면 선생님께 넘어가요' : '선생님이 확인하고 있어요') + '</span><button class="og-btn" data-cancel="' + r.id + '" style="height:32px;font-size:12px">신청 취소</button></div>' : '')
+          + chgRow(r, chg) + waitRow(r)
           + '</div>';
       }).join('');
   }
+  function waitRow(r) {
+    return r.status === 'parent' || r.status === 'pending' ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="sub">' + (r.status === 'parent' ? '학부모님이 확인하면 선생님께 넘어가요' : '선생님이 확인하고 있어요') + '</span><button class="og-btn" data-cancel="' + r.id + '" style="height:32px;font-size:12px">신청 취소</button></div>' : '';
+  }
+  /* 승인된 일정: [일정 변경 신청] — 이미 신청 중이면 안내만 */
+  function chgRow(r, chg) {
+    if (r.status !== 'approved') return '';
+    var past = r.kind === 'once' ? r.date < today() : r.kind === 'absent' ? (r.endDate || r.startDate) < today() : false;
+    if (past) return '';
+    if (chg) return '<div class="sub" style="color:#7A4E0B">변경 신청 중 · ' + esc(daysTxt(chg)) + (chg.kind === 'absent' ? '' : ' ' + esc(classTxt(chg))) + ' — 선생님이 승인하면 바뀌어요</div>';
+    return '<div style="display:flex;justify-content:flex-end"><button class="og-btn" data-chg="' + r.id + '" style="height:34px;font-size:12.5px">' + ico('cal', 15) + '일정 변경 신청</button></div>';
+  }
   document.addEventListener('click', function (e) {
     var root = document.getElementById('og-st'); if (!root || !root.contains(e.target)) return;
-    var t = e.target.closest('[data-s],[data-stab],[data-re],[data-cancel]'); if (!t) return;
+    var t = e.target.closest('[data-s],[data-stab],[data-re],[data-cancel],[data-chg]'); if (!t) return;
+    if (t.hasAttribute('data-chg')) { var rc = O.mine.filter(function (x) { return x.id === t.getAttribute('data-chg'); })[0]; if (rc) openForm({ req: rc, mode: 'change', onSubmit: submitChange }); return; }
     if (t.hasAttribute('data-stab')) { O.stab = t.getAttribute('data-stab'); drawStudent(); return; }
     if (t.hasAttribute('data-re')) { var r = O.mine.filter(function (x) { return x.id === t.getAttribute('data-re'); })[0]; if (r) openForm({ req: r }); return; }
     if (t.hasAttribute('data-cancel')) {
