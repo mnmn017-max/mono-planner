@@ -194,7 +194,7 @@
 @media(min-width:600px) and (orientation:landscape){
   #screen-student.hv2-home #dt-timer-admplan-col,#screen-student.hv2-home .dt-right{display:none!important}
 }
-@media(max-width:1180px),(orientation:portrait){
+@media(max-width:899px),(orientation:portrait){
   .hv2-grid{display:flex!important;flex-direction:column}
   .hv2-l,.hv2-r{display:contents}
   .hv2-dday{order:0}#hv2-mentor{order:1}#hv2-timer-host{order:2}#hv2-planner{order:3}.hv2-r>.card{order:4}.hv2-b{order:5}
@@ -859,3 +859,14 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .dfa-main .dfs-ch5{max-width:520px}
 
 .tcm-pv{font:inherit;font-size:10.5px;font-weight:700;color:#7B1D1D;background:rgba(123,29,29,.07);border:none;border-radius:8px;padding:1px 7px;cursor:pointer}.tcm-pv.off{color:#8C7C76;background:rgba(0,0,0,.05);text-decoration:line-through}
+
+/* 태블릿 가로(900~1180): 데스크탑과 같은 2단 — 타이머 칸만 화면 비율로 줄임 */
+@media(min-width:900px) and (max-width:1180px) and (orientation:landscape){
+  .hv2-grid{grid-template-columns:minmax(0,1fr) minmax(330px,40%)!important}
+  .hv2t .dial{transform:scale(.84);margin:-14px auto -40px}
+}
+/* 1100 이하 가로: 멘토 칸 버튼을 말풍선 아래로 */
+@media(min-width:900px) and (max-width:1100px) and (orientation:landscape){
+  .hv2-mt{flex-wrap:wrap}.hv2-mt-main{flex:1 1 0}
+  .hv2-mt-act{width:auto;flex:1 1 100%;padding-left:62px;flex-direction:row;padding-top:0;box-sizing:border-box}.hv2-mt-act .hv2-key{flex:1}
+}
