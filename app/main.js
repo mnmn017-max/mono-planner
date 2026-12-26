@@ -6399,6 +6399,14 @@ window.filterAccountStudentList = function(q) {
     var text = row.getAttribute('data-search') || '';
     row.style.display = (!q || text.includes(q)) ? 'flex' : 'none';
   });
+  // 검색어가 정지된 학생과 맞으면 정지 칸을 펼쳐서 보이게
+  var sus = document.getElementById('account-sus');
+  if (sus) {
+    var hit = q && Array.prototype.some.call(sus.querySelectorAll('.account-row'), function(r){ return r.style.display !== 'none'; });
+    window._accSusAuto = true; setTimeout(function(){ window._accSusAuto = false; }, 50);
+    if (q) { sus.style.display = hit ? '' : 'none'; if (hit) sus.open = true; }
+    else { sus.style.display = ''; sus.open = !!window._accountSusOpen; }
+  }
 };
 
 window.setAccountSortMode = function(mode) {
@@ -13209,7 +13217,7 @@ function buildTAccounts(){
 
       // KPI 카드 - 계정 수
       var kpis = '<div class="kpi-grid" style="grid-template-columns:1fr 1fr 1fr;">'
-        +'<div class="kpi"><div class="kpi-label">학생 계정</div><div class="kpi-value">'+students.length+'<span>명</span></div></div>'
+        +'<div class="kpi"><div class="kpi-label">학생 계정</div><div class="kpi-value">'+students.filter(function(x){return x.suspended!==true;}).length+'<span>명</span></div>'+(students.some(function(x){return x.suspended===true;})?'<div style="font-size:11px;color:var(--tx3);margin-top:2px;">정지 '+students.filter(function(x){return x.suspended===true;}).length+'명 별도</div>':'')+'</div>'
         +'<div class="kpi"><div class="kpi-label">졸업생 계정</div><div class="kpi-value">'+graduates.length+'<span>명</span></div></div>'
         +'<div class="kpi kpi-burg"><div class="kpi-label">선생님 계정</div><div class="kpi-value">'+teachers.length+'<span>명</span></div></div>'
         +'</div>';
@@ -13288,9 +13296,16 @@ function buildTAccounts(){
         }
         return (a.name||'').localeCompare(b.name||'', 'ko');
       });
-      var studentRows = sortedForAccount.length 
-        ? sortedForAccount.map(function(s){return accountRow(s, false);}).join('')
-        : '<div style="color:var(--tx3);font-size:13px;text-align:center;padding:20px;">등록된 학생이 없습니다</div>';
+      // 정지된 학생은 목록 맨 아래 접힌 칸으로 따로 (가나다·학년 정렬은 각 칸 안에서 유지)
+      var activeForAccount = sortedForAccount.filter(function(s){ return s.suspended!==true; });
+      var suspendedForAccount = sortedForAccount.filter(function(s){ return s.suspended===true; });
+      var studentRows = (activeForAccount.length
+          ? activeForAccount.map(function(s){return accountRow(s, false);}).join('')
+          : '<div style="color:var(--tx3);font-size:13px;text-align:center;padding:20px;">'+(suspendedForAccount.length?'이용 중인 학생이 없습니다':'등록된 학생이 없습니다')+'</div>')
+        +(suspendedForAccount.length
+          ? '<details class="acc-sus" id="account-sus"'+(window._accountSusOpen?' open':'')+' ontoggle="if(!window._accSusAuto)window._accountSusOpen=this.open"><summary><span class="acc-sus-t">정지된 학생</span><span class="acc-sus-n">'+suspendedForAccount.length+'명</span><span class="acc-sus-h"></span></summary><div class="acc-sus-b">'
+            +suspendedForAccount.map(function(s){return accountRow(s, false);}).join('')+'</div></details>'
+          : '');
 
       // 선생님 카드
       var teacherCard = '<div class="card">'
@@ -13300,7 +13315,7 @@ function buildTAccounts(){
 
       // 학생 카드
       var studentCard = '<div class="card">'
-        +'<div class="card-h"><div class="card-title">학생 계정</div><div style="font-size:12px;color:var(--tx3);">총 '+students.length+'명</div></div>'
+        +'<div class="card-h"><div class="card-title">학생 계정</div><div style="font-size:12px;color:var(--tx3);">이용 중 '+activeForAccount.length+'명'+(suspendedForAccount.length?' · 정지 '+suspendedForAccount.length+'명':'')+'</div></div>'
         +'<div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">'
         +'<input type="text" id="account-student-search" placeholder="🔍 이름/아이디 검색..." oninput="filterAccountStudentList(this.value)" style="flex:1;min-width:150px;height:36px;padding:0 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--tx1);outline:none;"/>'
         +'<button onclick="setAccountSortMode(\'name\')" style="font-size:11px;padding:0 12px;height:36px;border-radius:8px;border:1px solid var(--border);cursor:pointer;background:'+(acctSortMode==='name'?'var(--burg)':'var(--surface2)')+';color:'+(acctSortMode==='name'?'#fff':'var(--tx2)')+';font-weight:600;">가나다순</button>'
