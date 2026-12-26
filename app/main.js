@@ -17296,15 +17296,19 @@ function dftRender(){
   h+='<div class="dft-tw"><table class="dft-t"><thead><tr><th>학생</th>'+j.days.map(function(d,i){ return '<th class="'+(i===curD?'today':'')+'">'+d.day+'<span>'+d.date.slice(8)+'</span></th>'; }).join('')+'</tr></thead><tbody>';
   if (!stu.length) h+='<tr><td colspan="7" class="dft-empty">'+DFT.grade+' 학생이 없어요. 학생 학년은 아래 \'학생 학년 맞추기\'에서 바꿀 수 있어요.</td></tr>';
   stu.forEach(function(s){
-    h+='<tr><th>'+dfE(s.name)+'<span>'+dfE(s.grade)+'</span></th>';
+    // 학생마다 '오늘'이 다를 수 있음(일정 미루기·내신 휴식) → 그 학생 기준 오늘 요일
+    var pw=s.pweek||{}, cd=pw.before?-1:(wn===pw.week?pw.dIdx:(wn<pw.week?6:-1));
+    h+='<tr><th><button type="button" class="dft-nm" onclick="dftStudent(\''+s.uid+'\')" title="제출 기록 전체 보기">'+dfE(s.name)+(s.dfShift?'<i class="dft-shift">+'+s.dfShift+'일</i>':'')+(pw.onBreak?'<i class="dft-shift">휴식</i>':'')+'</button><span>'+dfE(s.grade)+' · 기록 보기</span></th>';
     DF_DAYS.forEach(function(d,i){
       var x=(j.subs[s.uid]||{})[d];
-      if (!x) h+='<td class="'+(i===curD?'today ':'')+(i<curD?'miss':'')+'">'+(i<=curD?'<button type="button" class="dft-px" onclick="dftProxy(\''+s.uid+'\','+i+')" title="숫자로 대신 입력">'+(i<curD?'미제출':'·')+'<span>대리 입력</span></button>':'·')+'</td>';
-      else h+='<td class="'+(i===curD?'today ':'')+(x.status==='corrected'?'ok':'half')+'"><button type="button" onclick="dftSub(\''+x.id+'\')"><b>'+x.score+'/'+x.total+'</b><span>'+(x.status==='corrected'?'교정 완료':'교정 전')+(x.late?' · 늦음':'')+'</span>'+(x.codes&&x.codes.length?'<i>'+x.codes.join(' ')+'</i>':'')+'</button></td>';
+      if (!x) h+='<td class="'+(i===cd?'today ':'')+(i<cd?'miss':'')+'">'+(i<=cd?'<button type="button" class="dft-px" onclick="dftProxy(\''+s.uid+'\','+i+')" title="숫자로 대신 입력">'+(i<cd?'미제출':'·')+'<span>대리 입력</span></button>':'·')+'</td>';
+      else h+='<td class="'+(i===cd?'today ':'')+(x.status==='corrected'?'ok':'half')+'"><button type="button" onclick="dftSub(\''+x.id+'\')"><b>'+x.score+'/'+x.total+'</b><span>'+(x.status==='corrected'?'교정 완료':'교정 전')+(x.late?' · 늦음':'')+'</span>'+(x.codes&&x.codes.length?'<i>'+x.codes.join(' ')+'</i>':'')+'</button></td>';
     });
     h+='</tr>';
   });
   h+='</tbody></table></div>';
+  var noGrade=j.students.filter(function(s){ return !s.dfGrade && !s.dfOff; });
+  if (noGrade.length) h+='<div class="dft-warn"><b>학년 정보가 없어 Daily Finale가 안 보이는 학생 '+noGrade.length+'명</b><span>'+noGrade.map(function(s){ return dfE(s.name); }).join(' · ')+' — 아래 \'학생 학년 · 일정\'에서 풀 학년을 골라 주세요. 고르면 바로 학생 홈에 떠요.</span></div>';
   // 서술형 채점 파일
   var isMaster=currentProfile&&currentProfile.role==='master';
   var mon=j.days[0].date, sat=j.days[5].date;
@@ -17313,9 +17317,11 @@ function dftRender(){
     +'<div class="dft-row"><button type="button" class="dfs-b1" onclick="dftExport()">'+DFT.grade+' 제출 내보내기</button><label class="dfs-b2 dft-file">결과 파일 올리기<input type="file" accept=".json,application/json" onchange="dftResults(this)"></label></div><div class="dft-out" id="dft-out1"></div></section>'
     +'<section class="dft-box"><div class="dft-bt">권별 정답 키</div><div class="dft-bs">채점 시스템의 app_keys 폴더에 있는 df_keys_학년_주차.json 파일과 보강북 앱정답키(df_keys_bogang_S1_고1~3.json)를 한꺼번에 골라 올려요. 같은 권을 다시 올리면 새 정답으로 바뀌어요.</div>'
     +'<div class="dft-row"><label class="dfs-b1 dft-file">키 파일 올리기<input type="file" multiple accept=".json,application/json" onchange="dftKeys(this)"></label><button type="button" class="dfs-b2" onclick="dftKeyList()">등록된 권 보기</button></div><div class="dft-out" id="dft-out2"></div></section>'
-    +'<section class="dft-box"><div class="dft-bt">학생 학년 · 담당 선생님</div><div class="dft-bs">12~2월에는 예비 학년으로 자동 배정돼요(중3→고1, 고1→고2, 고2·고3·N수→고3). 다르게 풀게 할 학생만 바꿔요.</div><div id="dft-grade-list" class="dft-gl">'
-    +j.students.slice().sort(function(a,b){ return a.name.localeCompare(b.name,'ko'); }).map(function(s){ return '<div class="dft-gi"><span>'+dfE(s.name)+' <em>'+dfE(s.grade)+'</em></span><select onchange="dftSetGrade(\''+s.uid+'\',this.value)"><option value=""'+(!s.dfGradeSet&&!s.dfOff?' selected':'')+'>자동 ('+dfE(s.dfOff?'-':s.dfGrade)+')</option>'+['고1','고2','고3'].map(function(g){ return '<option value="'+g+'"'+(s.dfGradeSet&&s.dfGrade===g?' selected':'')+'>'+g+'</option>'; }).join('')+'<option value="off"'+(s.dfOff?' selected':'')+'>안 함</option></select>'+(s.dfGrade==='고3'?'<select class="dft-tsel" aria-label="핵심 기출집" onchange="dftSetKice(\''+s.uid+'\',this.value)"><option value="">기출집 없음</option>'+((DFT.kiceBooks||['고3_권1']).map(function(b){ return '<option value="'+b+'"'+(s.dfKice===b?' selected':'')+'>'+b.replace('_',' ')+'</option>'; }).join(''))+'</select>':'')+'<select class="dft-tsel" aria-label="담당 선생님" onchange="dftSetTeacher(\''+s.uid+'\',this.value)"><option value="">담당 없음</option>'+(j.staff||[]).map(function(t){ return '<option value="'+t.uid+'"'+(s.dfTeacher===t.uid?' selected':'')+'>'+dfE(t.name)+'</option>'; }).join('')+'</select></div>'; }).join('')
+    +'<section class="dft-box"><div class="dft-bt">학생 학년 · 일정 · 담당 선생님</div><div class="dft-bs">12~2월에는 예비 학년으로 자동 배정돼요(중3→고1, 고1→고2, 고2·고3·N수→고3). 다르게 풀게 할 학생만 바꿔요. <b>일정</b>은 그 학생만 며칠 늦게 따라가게 해요(늦게 들어왔거나 아파서 밀린 학생). 미룬 날만큼 그 학생의 요일·주차가 뒤로 가고, 이미 낸 기록은 그대로예요.</div><div id="dft-grade-list" class="dft-gl">'
+    +j.students.slice().sort(function(a,b){ return (!a.dfGrade&&!a.dfOff?0:1)-(!b.dfGrade&&!b.dfOff?0:1) || a.name.localeCompare(b.name,'ko'); }).map(function(s){ return '<div class="dft-gi'+(!s.dfGrade&&!s.dfOff?' warn':'')+'"><span>'+dfE(s.name)+' <em>'+dfE(s.grade||'학년 정보 없음')+'</em></span><select onchange="dftSetGrade(\''+s.uid+'\',this.value)"><option value=""'+(!s.dfGradeSet&&!s.dfOff?' selected':'')+'>'+(!s.dfGrade&&!s.dfOff?'학년을 골라 주세요':'자동 ('+dfE(s.dfOff?'-':s.dfGrade)+')')+'</option>'+['고1','고2','고3'].map(function(g){ return '<option value="'+g+'"'+(s.dfGradeSet&&s.dfGrade===g?' selected':'')+'>'+g+'</option>'; }).join('')+'<option value="off"'+(s.dfOff?' selected':'')+'>안 함</option></select>'+'<select class="dft-tsel" aria-label="'+dfE(s.name)+' 일정 미루기" onchange="dftSetShift(\''+s.uid+'\',this.value)">'+[0,1,2,3,4,5,6,7,14,21,28].concat(s.dfShift&&[0,1,2,3,4,5,6,7,14,21,28].indexOf(s.dfShift)<0?[s.dfShift]:[]).map(function(n){ return '<option value="'+n+'"'+((s.dfShift||0)===n?' selected':'')+'>'+(n?n+'일 늦게':'일정 그대로')+'</option>'; }).join('')+'</select>'+(s.dfGrade==='고3'?'<select class="dft-tsel" aria-label="핵심 기출집" onchange="dftSetKice(\''+s.uid+'\',this.value)"><option value="">기출집 없음</option>'+((DFT.kiceBooks||['고3_권1']).map(function(b){ return '<option value="'+b+'"'+(s.dfKice===b?' selected':'')+'>'+b.replace('_',' ')+'</option>'; }).join(''))+'</select>':'')+'<select class="dft-tsel" aria-label="담당 선생님" onchange="dftSetTeacher(\''+s.uid+'\',this.value)"><option value="">담당 없음</option>'+(j.staff||[]).map(function(t){ return '<option value="'+t.uid+'"'+(s.dfTeacher===t.uid?' selected':'')+'>'+dfE(t.name)+'</option>'; }).join('')+'</select></div>'; }).join('')
     +'</div></section>'
+    +'<section class="dft-box"><div class="dft-bt">전체 일정 (1주차 월요일)</div><div class="dft-bs">교재 배부가 늦어지는 등 <b>모든 학생</b>을 함께 미루거나 당길 때 써요. 1주차 월요일을 바꾸면 모든 주차·요일이 같이 움직이고, 이미 낸 기록은 그대로예요. 한 학생만 밀렸으면 위 \'일정\'을 쓰세요.</div>'
+    +'<div class="dft-row"><label for="dft-start">1주차 월요일</label><input type="date" id="dft-start" value="'+dfE(j.start)+'"'+(isMaster?'':' disabled')+'>'+(isMaster?'<button type="button" class="dfs-b1" onclick="dftSetStart()">바꾸기</button>':'<span class="dft-note">마스터만 바꿀 수 있어요</span>')+'</div><div class="dft-out" id="dft-out3">지금: '+dfE(j.start)+' 시작 · 오늘은 '+j.curWeek+'주차 '+(j.curDIdx>=0&&j.curDIdx<=5?DF_DAYS[j.curDIdx]+'요일':j.curDIdx===6?'일요일(주간 리뷰)':'시작 전')+'</div></section>'
     +dftExamsBox(j)
     +'</div>';
   el.innerHTML=h;
@@ -17323,6 +17329,38 @@ function dftRender(){
 }
 window.dftWeek=function(n){ var w=(DFT.week||1)+n; if(w<1) return; DFT.week=w; DFT.data=null; var el=document.getElementById('dft'); if(el) el.innerHTML='<div class="hv2-muted">불러오는 중...</div>'; dftLoad(); };
 window.dftSetGrade=function(uid,v){ dfApi('setGrade',{uid:uid, dfGrade:v}).then(function(){ dfToast('바꿨어요'); dftLoad(); }).catch(function(e){ dfToast(e.message); }); };
+window.dftSetShift=function(uid,v){ var n=Number(v)||0; dfApi('setGrade',{uid:uid, dfShift:n}).then(function(){ dfToast(n?'이 학생만 '+n+'일 늦게 따라가요':'원래 일정으로 돌렸어요'); dftLoad(); }).catch(function(e){ dfToast(e.message); dftLoad(); }); };
+window.dftSetStart=function(){
+  var v=(document.getElementById('dft-start')||{}).value, out=document.getElementById('dft-out3');
+  if(!/^\d{4}-\d\d-\d\d$/.test(v||'')){ dfToast('날짜를 골라 주세요'); return; }
+  var d=new Date(v+'T00:00:00'); var dow=['일','월','화','수','목','금','토'][d.getDay()];
+  if(!confirm('1주차 월요일을 '+v+'('+dow+')로 바꿀까요?\n모든 학생의 주차·요일이 함께 움직여요.'+(d.getDay()!==1?'\n(월요일이 아닌 날로 정하면 그 요일이 \'월요일분\'이 돼요)':''))) return;
+  if(out) out.textContent='바꾸는 중...';
+  dfApi('config',{start:v}).then(function(){ dfToast('전체 일정을 바꿨어요'); DFT.week=null; DFT.data=null; dftLoad(); }).catch(function(e){ if(out) out.textContent=e.message; });
+};
+/* 학생 한 명의 Daily Finale 제출 전체 */
+window.dftStudent=function(uid){
+  var m=dftModal('<div class="dft-mh"><b>불러오는 중...</b></div>');
+  dfApi('studentSubs',{uid:uid}).then(function(j){
+    var KN={day:'본책',rv:'지정 복습',bg:'보강북',kc:'핵심 기출집',as:'평가'};
+    var st=function(x){ return x.status==='corrected'?'<span class="dft-st ok">교정 완료</span>':x.status==='started'?'<span class="dft-st none">응시 중</span>':'<span class="dft-st">교정 전</span>'; };
+    var title=function(x){ if(x.kind==='day') return (x.week?Number(String(x.week).slice(1))+'주차 ':'')+(x.day||'')+'요일'; if(x.kind==='bg') return '보강북 '+(x.season||'S1')+' · '+(x.local||''); if(x.kind==='kc') return '핵심 기출집 · '+(x.local||''); if(x.kind==='rv') return (x.week?Number(String(x.week).slice(1))+'주차 ':'')+(x.day||'')+'요일 지문 다시 풀기'; return '평가'; };
+    var byWeek={}; j.subs.forEach(function(x){ var k=x.kind==='day'||x.kind==='rv'?(x.week||'-'):'_'+x.kind; (byWeek[k]=byWeek[k]||[]).push(x); });
+    var keys=Object.keys(byWeek).sort(function(a,b){ var A=a.charAt(0)==='_', B=b.charAt(0)==='_'; if(A!==B) return A?1:-1; return a<b?1:-1; });
+    var wkly={}; (j.weekly||[]).forEach(function(w){ wkly[w.week]=w; });
+    var h='<div class="dft-mh"><div><b>'+dfE(j.name)+' · Daily Finale 기록</b><div class="dft-note">'+dfE(j.grade||'학년 정보 없음')+' · 지금 '+j.week+'주차'+(j.dIdx>=0&&j.dIdx<=5?' '+DF_DAYS[j.dIdx]+'요일':j.dIdx===6?' 일요일':'')+(j.shift?' · '+j.shift+'일 늦게 따라가는 중':'')+(j.onBreak?' · 내신 휴식':'')+' · 제출 '+j.subs.length+'건</div></div><button type="button" onclick="document.getElementById(\'dft-modal\').remove()" aria-label="닫기">'+hv2Ico('x',16)+'</button></div><div class="dft-mb">';
+    if(!j.subs.length) h+='<div class="dft-note" style="padding:20px 0">아직 제출한 기록이 없어요.'+(j.grade?'':' 학년 정보가 없어 학생 화면에 Daily Finale가 보이지 않아요.')+'</div>';
+    keys.forEach(function(k){
+      var list=byWeek[k], isW=k.charAt(0)!=='_';
+      list.sort(function(a,b){ return a.kind===b.kind?((a.dIdx||0)-(b.dIdx||0)||b.at-a.at):(a.kind==='day'?-1:1); });
+      h+='<div class="dft-sw-h"><b>'+(isW?(k==='-'?'주차 없음':Number(k.slice(1))+'주차'):KN[k.slice(1)]||k)+'</b>'+(isW&&k!=='-'?'<button type="button" class="dft-mini" onclick="dftReport(\''+uid+'\','+Number(k.slice(1))+')">주간 리포트</button>':'')+'</div>';
+      if(isW && wkly[k] && (wkly[k].nextRule||wkly[k].learned)) h+='<div class="dft-wr">'+(wkly[k].learned?'<div><em>배운 점</em> '+dfE(wkly[k].learned)+'</div>':'')+(wkly[k].nextRule?'<div><em>다음 주 규칙</em> '+dfE(wkly[k].nextRule)+'</div>':'')+'</div>';
+      h+=list.map(function(x){ return '<button type="button" class="dft-sr" onclick="dftSub(\''+x.id+'\')"><span class="t"><b>'+dfE(title(x))+'</b><small>'+(KN[x.kind]||'')+(x.date?' · '+dfE(String(x.date).slice(5)):'')+(x.at?' · 제출 '+new Date(x.at).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'})+' '+new Date(x.at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}):'')+(x.late?' · 늦음':'')+(x.proxy?' · 대리 입력':'')+(x.codes&&x.codes.length?' · '+dfE(x.codes.join(' ')):'')+'</small></span><span class="s"><b>'+(x.score!=null?x.score+'/'+x.total:'-')+'</b>'+st(x)+'</span></button>'; }).join('');
+    });
+    h+='</div>';
+    m.innerHTML='<div class="dft-mc" role="dialog" aria-modal="true">'+h+'</div>';
+  }).catch(function(e){ m.remove(); dfToast(e.message); });
+};
 function dftDownload(name, obj){
   var blob=new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}); var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },1000);
 }
@@ -17353,7 +17391,7 @@ window.dftKeyList=function(){
 window.dftSub=function(id){
   dfApi('subDetail',{id:id}).then(function(j){
     var x=j.sub, m=document.getElementById('dft-modal'); if(!m){ m=document.createElement('div'); m.id='dft-modal'; m.className='dft-mo'; document.body.appendChild(m); }
-    var h='<div class="dft-mc" role="dialog" aria-modal="true"><div class="dft-mh"><b>'+dfE(x.name)+' · '+dfE(x.grade)+' '+Number(x.week.slice(1))+'주차 '+dfE(x.day)+'요일</b><button type="button" onclick="document.getElementById(\'dft-modal\').remove()" aria-label="닫기">'+hv2Ico('x',16)+'</button></div>'
+    var h='<div class="dft-mc" role="dialog" aria-modal="true"><div class="dft-mh"><b>'+dfE(x.name)+' · '+dfE(x.grade||'')+' '+dfE(x.kind==='bg'?'보강북 '+(x.season||'S1')+' · '+(x.local||''):x.kind==='kc'?'핵심 기출집 · '+(x.local||''):x.kind==='as'?'평가 '+(x.setName||''):(x.week?Number(String(x.week).slice(1))+'주차 ':'')+(x.day||'')+'요일'+(x.kind==='rv'?' 다시 풀기':''))+'</b><button type="button" onclick="document.getElementById(\'dft-modal\').remove()" aria-label="닫기">'+hv2Ico('x',16)+'</button></div>'
       +'<div class="dft-mb"><div class="dft-ml">객관식 '+x.score+'/'+x.total+(x.late?' · 늦은 제출':'')+' · 제출 '+(x.submittedAt?new Date(x.submittedAt).toLocaleString('ko-KR'):'')+'</div>'
       +'<div class="dfs-res">'+(x.mcq||[]).map(function(q){ return '<div class="dfs-ri '+(q.correct?'ok':'no')+'"><span class="dfs-rino">'+q.no+'</span><span class="dfs-riv">'+(q.unknown?'모름':'①②③④⑤'[q.choice-1])+(q.correct?'':' / 정답 '+'①②③④⑤'[q.answer-1])+'</span></div>'; }).join('')+'</div>'
       +'<div class="dft-ml">지문별 시간</div><div>'+Object.keys(x.times||{}).map(function(k){ return dfE(k)+' '+dfMs(x.times[k]); }).join(' · ')+'</div>'

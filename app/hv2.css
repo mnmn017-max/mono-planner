@@ -870,3 +870,22 @@ html.df-lock,html.df-lock body{overflow:hidden}
   .hv2-mt{flex-wrap:wrap}.hv2-mt-main{flex:1 1 0}
   .hv2-mt-act{width:auto;flex:1 1 100%;padding-left:62px;flex-direction:row;padding-top:0;box-sizing:border-box}.hv2-mt-act .hv2-key{flex:1}
 }
+/* Daily Finale 선생님: 학생 이름(기록 보기) · 일정 미루기 · 학년 없음 경고 · 학생별 기록 */
+.dft-nm{appearance:none;border:0;background:none;padding:0;font:inherit;font-weight:800;color:#2A1A14;cursor:pointer;display:inline-flex;align-items:center;gap:5px;text-decoration:underline;text-decoration-color:rgba(123,29,29,.25);text-underline-offset:3px}
+.dft-nm:hover{color:#7B1D1D;text-decoration-color:#7B1D1D}
+.dft-shift{font-style:normal;font-size:10px;font-weight:800;color:#7B1D1D;background:#FBEDEB;border-radius:5px;padding:1px 5px}
+.dft-warn{margin-top:12px;background:#FFF4E5;border-radius:14px;padding:11px 14px;box-shadow:0 0 0 1px #F0D7AE;display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:#6B4A12;line-height:1.5}
+.dft-warn b{font-size:13px;color:#8A5A10}
+.dft-gi{flex-wrap:wrap;row-gap:6px}.dft-gi>span{flex:1 1 120px;min-width:0}
+.dft-gi.warn{background:#FFF8EE;border-radius:9px;padding:6px 8px;border-bottom:0;box-shadow:0 0 0 1px #F0D7AE}
+.dft-gi.warn em{color:#B07A1E;font-weight:700}
+.dft-mh .dft-note{margin-top:2px}
+.dft-sw-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 6px;padding-bottom:4px;border-bottom:2px solid #F1E8E1}.dft-sw-h:first-child{margin-top:2px}
+.dft-sw-h b{font-size:13.5px;color:#7B1D1D}
+.dft-wr{background:#FBF8F3;border-radius:10px;padding:8px 10px;font-size:12px;color:#5E4741;line-height:1.55;margin-bottom:6px;display:flex;flex-direction:column;gap:2px}
+.dft-wr em{font-style:normal;font-weight:800;color:#9C7A4E;margin-right:4px}
+.dft-sr{appearance:none;border:0;background:#fff;width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 6px;border-bottom:1px solid #F5EEE8;font:inherit;text-align:left;cursor:pointer;border-radius:8px}
+.dft-sr:hover{background:#FBF7F3}
+.dft-sr .t{display:flex;flex-direction:column;min-width:0}.dft-sr .t b{font-size:13px;color:#2A1A14}.dft-sr .t small{font-size:11px;color:#9C8A84;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dft-sr .s{display:flex;align-items:center;gap:8px;flex:none}.dft-sr .s b{font-size:14px;color:#2A1A14;font-variant-numeric:tabular-nums}
+.dft-row input[type=date]:disabled{opacity:.6}

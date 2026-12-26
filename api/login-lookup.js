@@ -149,7 +149,7 @@ function outingOut(d) {
   const o = d.data();
   return {
     id: d.id, kind: o.kind, academy: o.academy || "", subject: o.subject || "", reason: o.reason || "",
-    slots: o.slots || [], date: o.date || null, startDate: o.startDate || null, endDate: o.endDate || null,
+    slots: o.slots || [], date: o.date || null, startDate: o.startDate || null, endDate: o.endDate || null, early: o.kind === "once" && !!o.early,
     status: o.status, needParent: !!o.needParent, parentOk: o.parentOk ? { name: o.parentOk.name || "", at: o.parentOk.at || null } : null,
     by: o.by ? { role: o.by.role, name: o.by.name || "" } : null,
     reject: o.reject ? { reason: o.reject.reason || "", mode: o.reject.mode, byName: o.reject.byName || "", unblocked: !!o.reject.unblocked } : null,
@@ -247,7 +247,7 @@ function kstNowParts() {
 }
 function toMin(t) { const p = String(t || "").split(":"); return (+p[0]) * 60 + (+p[1] || 0); }
 function occOf(o, date, dow) {
-  if (o.kind === "once") { if (o.date !== date) return null; const a = (o.slots || [])[0]; return a ? { outS: a.outS || a.s, outE: a.outE || a.e } : null; }
+  if (o.kind === "once") { if (o.date !== date) return null; const a = (o.slots || [])[0]; return a ? { outS: a.outS || a.s, outE: a.outE || a.e, early: !!o.early } : null; }
   if (o.startDate && date < o.startDate) return null;
   if (o.endDate && date > o.endDate) return null;
   const sl = (o.slots || []).filter(x => x.dow === dow)[0];
@@ -281,14 +281,14 @@ async function outingTick(req, res) {
       const upd = {};
       if (!cur.sentLeave && m >= a - 10 && m <= a + 20) {
         upd.sentLeave = Date.now(); stats.leave++;
-        jobs.push(pushTo(db, [o.studentUid], "곧 외출 시간이에요", x.outS + " 출발 · " + (o.academy || "") + " · " + x.outE + "까지 돌아와요"));
-        const g = (o.branch || "") + "|" + x.outS; (leaveGroups[g] = leaveGroups[g] || { branch: o.branch || "", outS: x.outS, names: [] }).names.push(o.studentName || "학생");
+        jobs.push(pushTo(db, [o.studentUid], x.early ? "곧 조퇴 시간이에요" : "곧 외출 시간이에요", x.early ? x.outS + " 하원 · " + (o.academy || "") + " · 오늘은 돌아오지 않아도 돼요" : x.outS + " 출발 · " + (o.academy || "") + " · " + x.outE + "까지 돌아와요"));
+        const g = (o.branch || "") + "|" + x.outS + (x.early ? "|e" : ""); (leaveGroups[g] = leaveGroups[g] || { branch: o.branch || "", outS: x.outS, early: !!x.early, names: [] }).names.push(o.studentName || "학생");
       }
-      if (!cur.returnedAt && !cur.sentReturn && m >= b && m < b + 15) {
+      if (!x.early && !cur.returnedAt && !cur.sentReturn && m >= b && m < b + 15) {
         upd.sentReturn = Date.now(); stats.back++;
         jobs.push(pushTo(db, [o.studentUid], "돌아올 시간이에요", "도착하면 앱에서 [복귀했어요]를 눌러 주세요"));
       }
-      if (!cur.returnedAt && !cur.sentLate && m >= b + 15 && m <= b + 180) {
+      if (!x.early && !cur.returnedAt && !cur.sentLate && m >= b + 15 && m <= b + 180) {
         upd.sentLate = Date.now(); upd.late = true; stats.late++;
         jobs.push(staffOf(o.branch || "").then(st => pushTo(db, st, "미복귀: " + (o.studentName || "학생"), x.outE + " 복귀 예정 · " + (o.academy || "") + " · 외출 관리에서 처리해 주세요")));
       }
@@ -297,7 +297,7 @@ async function outingTick(req, res) {
     Object.keys(leaveGroups).forEach(k => {
       const g = leaveGroups[k];
       const who = g.names.length > 1 ? g.names[0] + " 외 " + (g.names.length - 1) + "명" : g.names[0];
-      jobs.push(staffOf(g.branch).then(st => pushTo(db, st, g.outS + " 외출: " + who, "외출 관리에서 확인할 수 있어요")));
+      jobs.push(staffOf(g.branch).then(st => pushTo(db, st, g.outS + (g.early ? " 조퇴: " : " 외출: ") + who, "외출 관리에서 확인할 수 있어요")));
     });
     await Promise.all(jobs);
     return res.status(200).json({ ok: true, today: occ.length, sent: stats, feed, at: n.date + " " + Math.floor(n.min / 60) + ":" + String(n.min % 60).padStart(2, "0") });

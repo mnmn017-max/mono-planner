@@ -365,7 +365,7 @@
 
   function render() {
     var tabs = [['list', '시험 목록'], ['sched', '예약 · 배정'], ['result', '결과 · 성적'], ['review', '오답 시험']];
-    var pending = D.results.filter(function (r) { return !r.passed && !r.handled; }).length;
+    var pending = D.results.filter(openFail).length;
     var h = '<div class="wt-root">'
       + '<div class="wt-head"><div class="col" style="gap:3px"><span class="eb">MEMORIZATION · WORD TEST</span><span class="wt-title">단어 Test</span></div>'
       + '<button type="button" class="p" data-act="newtest" style="height:42px;padding:0 18px;font-size:13px">' + sv('plus', '#fff', 15) + '새 단어 Test</button></div>'
@@ -835,7 +835,7 @@
   function viewResult(v) {
     var tests = resultTests();
     if (!S.resTestId || !testById(S.resTestId)) S.resTestId = tests[0] ? tests[0].id : null;
-    var pending = D.results.filter(function (r) { return !r.passed && !r.handled; }).length;
+    var pending = D.results.filter(openFail).length;
     var reLive = D.assigns.filter(function (a) { return a.kind === 'retest' && a.status === 'assigned'; }).length;
     var tabs = [['student', '학생별'], ['retest', '재시험 현황'], ['word', '단어별 오답률'], ['heat', '점수 히트맵'], ['alert', '미통과 알림'], ['report', '개인 리포트']];
     var sel = (S.resView === 'heat' || S.resView === 'alert' || S.resView === 'report' || S.resView === 'retest') ? '' :
@@ -987,6 +987,21 @@
   /* --- 재시험 현황: 본 시험 → 재시험 1 → 재시험 2 … 를 한 줄로 */
   function assignById(id) { for (var i = 0; i < D.assigns.length; i++) if (D.assigns[i].id === id) return D.assigns[i]; return null; }
   function resultById(id) { for (var i = 0; i < D.results.length; i++) if (D.results[i].id === id) return D.results[i]; return null; }
+  /* 미통과 결과가 뒤에 통과로 끝났는지: 이 결과로 만든 재시험(그 재시험의 재시험까지) 또는 같은 배정을 다시 봐서 통과했으면 해결됨 */
+  function cleared(r, depth) {
+    if (!r || r.passed) return true;
+    if ((depth || 0) > 20) return false;
+    var a = r.assignId ? assignById(r.assignId) : null;
+    if (a && a.status === 'passed') return true;
+    var kids = D.assigns.filter(function (x) { return x.parentResultId === r.id; });
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i].status === 'passed') return true;
+      var lr = kids[i].lastResultId ? resultById(kids[i].lastResultId) : null;
+      if (lr && cleared(lr, (depth || 0) + 1)) return true;
+    }
+    return false;
+  }
+  function openFail(r) { return !r.passed && !r.handled && !cleared(r); }
   function rootOfAssign(a) { var g = 0; while (a && a.kind === 'retest' && g++ < 20) { var p = a.parentAssignId ? assignById(a.parentAssignId) : null; if (!p) { var pr = a.parentResultId ? resultById(a.parentResultId) : null; p = pr ? assignById(pr.assignId) : null; } if (!p) break; a = p; } return a; }
   function chains() {
     var m = {};
@@ -1098,8 +1113,9 @@
   }
 
   function rvAlert(box) {
-    var fails = D.results.filter(function (r) { return !r.passed; });
-    if (!fails.length) { box.innerHTML = emptyCard('미통과한 학생이 없어요. 커트라인을 못 넘으면 여기에 바로 알림이 와요.'); return; }
+    // 재시험으로 통과한 건은 알림함에서 뺀다 (기록은 '재시험 현황'·'학생별'에 그대로 남음)
+    var fails = D.results.filter(function (r) { return !r.passed && !cleared(r); });
+    if (!fails.length) { box.innerHTML = emptyCard('지금 처리할 미통과가 없어요. 재시험으로 통과한 학생은 알림함에서 빠지고, 기록은 재시험 현황에서 볼 수 있어요.'); return; }
     var today = U.todayStr(), yest = U.addDays(today, -1);
     var sel = fails.filter(function (r) { return r.id === S.naSel; })[0] || fails.filter(function (r) { return !r.handled; })[0] || fails[0];
     if (!sel.seen) { DB.upd('wordResults', sel.id, { seen: true }).catch(function () { }); sel.seen = true; }

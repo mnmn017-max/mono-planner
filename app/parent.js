@@ -214,7 +214,7 @@
     return sl ? { o: o, outS: sl.outS || sl.s, outE: sl.outE || sl.e } : null;
   }
   function daysOf(o) { if (o.kind === 'absent') return mdK(o.startDate) + '(' + DOW[dowOf(o.startDate)] + ')' + (o.endDate && o.endDate !== o.startDate ? ' ~ ' + mdK(o.endDate) + '(' + DOW[dowOf(o.endDate)] + ')' : ''); if (o.kind === 'once') return mdK(o.date) + '(' + DOW[dowOf(o.date)] + ')'; var d = (o.slots || []).map(function (x) { return x.dow; }); return KST_ORDER.filter(function (x) { return d.indexOf(x) >= 0; }).map(function (x) { return DOW[x]; }).join('·'); }
-  function timesOf(o, out) { if (o.kind === 'absent') return '종일 결석'; var s = o.slots || []; if (!s.length) return ''; var a = s[0]; var same = s.every(function (x) { return x.s === a.s && x.e === a.e; }); var f = function (x) { return out ? (x.outS || x.s) + '–' + (x.outE || x.e) : x.s + '–' + x.e; }; return same ? f(a) : s.map(function (x) { return DOW[x.dow] + ' ' + f(x); }).join(', '); }
+  function timesOf(o, out) { if (o.kind === 'absent') return '종일 결석'; if (o.kind === 'once' && o.early) return ((o.slots || [])[0] || {}).s + ' 조퇴 (복귀 없음)'; var s = o.slots || []; if (!s.length) return ''; var a = s[0]; var same = s.every(function (x) { return x.s === a.s && x.e === a.e; }); var f = function (x) { return out ? (x.outS || x.s) + '–' + (x.outE || x.e) : x.s + '–' + x.e; }; return same ? f(a) : s.map(function (x) { return DOW[x.dow] + ' ' + f(x); }).join(', '); }
   var OST = { parent: ['확인이 필요해요', 'gd'], pending: ['선생님 확인 중', 'mu'], approved: ['승인', 'ok'], rejected: ['반려', 'no'], cancelled: ['취소', 'mu'], ended: ['종료', 'mu'] };
   function otag(st) { var t = OST[st] || [st, 'mu']; return '<span class="pa-tag ' + t[1] + '">' + t[0] + '</span>'; }
   function outingApi(op, extra) {
@@ -239,6 +239,7 @@
     var list = (d.outings || []).map(function (o) { return occToday(o, ds); }).filter(Boolean).sort(function (a, b) { return toM(a.outS) - toM(b.outS); });
     if (!list.length) return '';
     return '<section class="pa-card"><div class="pa-h">' + ico('walk', 17) + '<b>오늘 외출</b></div>' + list.map(function (x) {
+      if (x.o.early) return '<div class="pa-row"><span class="t"><b style="font-size:15px;font-variant-numeric:tabular-nums">' + x.outS + ' 조퇴</b><small>' + esc(x.o.academy) + ' · 오늘은 돌아오지 않아요</small></span>' + (now >= toM(x.outS) ? '<span class="pa-tag mu">하원</span>' : '<span class="pa-tag gd">예정</span>') + '</div>';
       var a = toM(x.outS), b = toM(x.outE), st = now >= b ? '<span class="pa-tag mu">지남</span>' : now >= a ? '<span class="pa-tag no" style="background:var(--burg);color:#fff">외출 중</span>' : '<span class="pa-tag gd">예정</span>';
       var bar = now >= a && now < b ? '<div style="height:8px;border-radius:4px;background:var(--surface3);overflow:hidden;margin-top:8px"><div style="width:' + Math.round((now - a) / (b - a) * 100) + '%;height:8px;background:var(--burg);border-radius:4px"></div></div>' : '';
       return '<div class="pa-row" style="flex-wrap:wrap"><span class="t"><b style="font-size:15px;font-variant-numeric:tabular-nums">' + x.outS + ' → ' + x.outE + '</b><small>' + esc(x.o.academy) + (x.o.subject ? ' ' + esc(x.o.subject) : '') + '</small></span>' + st + (bar ? '<div style="flex-basis:100%">' + bar + '</div>' : '') + '</div>';
@@ -325,7 +326,7 @@
     var head;
     var nowM = k.getHours() * 60 + k.getMinutes();
     var outNow = (d.outings || []).map(function (o) { return occToday(o, today); }).filter(function (x) { return x && toM(x.outS) <= nowM && nowM < toM(x.outE); })[0];
-    if (outNow) head = '지금 ' + esc(outNow.o.academy) + '에 가 있어요';
+    if (outNow) head = outNow.o.early ? outNow.outS + '에 조퇴했어요 · ' + esc(outNow.o.academy) : '지금 ' + esc(outNow.o.academy) + '에 가 있어요';
     else if (td.live) head = '지금 ' + esc(subjName(td.live.subject)) + ' 공부 중이에요';
     else if (blk && blk.type === 'class') head = '지금은 ' + esc(blk.label) + ' 시간이에요';
     else if (blk && blk.type === 'meal') head = '지금은 ' + esc(blk.label) + '이에요';
