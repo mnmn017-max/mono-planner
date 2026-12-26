@@ -264,6 +264,13 @@ async function outingTick(req, res) {
     const occ = [];
     reqs.docs.forEach(d => { const o = d.data(); const x = occOf(o, n.date, n.dow); if (x) occ.push(Object.assign({ id: d.id, o }, x)); });
     if (!occ.length) return res.status(200).json({ ok: true, today: 0, feed });
+    // 학원→학원 바로 이동: 같은 학생 다음 외출이 복귀 시각 후 60분 안에 시작하면 이번 외출은 복귀·미복귀 알림 없음
+    const byStu = {};
+    occ.forEach(x => { (byStu[x.o.studentUid] = byStu[x.o.studentUid] || []).push(x); });
+    Object.keys(byStu).forEach(k => {
+      const l = byStu[k].sort((p, q) => toMin(p.outS) - toMin(q.outS));
+      for (let i = 0; i < l.length - 1; i++) { const a = l[i], nx = l[i + 1]; if (!a.early && toMin(nx.outS) - toMin(a.outE) <= 60 && toMin(nx.outS) >= toMin(a.outS)) { a.via = nx; nx.from = a; } }
+    });
     const refs = occ.map(x => db.collection("outings").doc(x.id + "_" + n.date));
     const snaps = await db.getAll(...refs);
     const staffCache = {};
@@ -279,16 +286,16 @@ async function outingTick(req, res) {
       const a = toMin(x.outS), b = toMin(x.outE), m = n.min, o = x.o;
       const base = { reqId: x.id, date: n.date, studentUid: o.studentUid, studentName: o.studentName || "", branch: o.branch || "", academy: o.academy || "", kind: o.kind, outS: x.outS, outE: x.outE };
       const upd = {};
-      if (!cur.sentLeave && m >= a - 10 && m <= a + 20) {
+      if (!cur.sentLeave && !x.from && m >= a - 10 && m <= a + 20) {
         upd.sentLeave = Date.now(); stats.leave++;
         jobs.push(pushTo(db, [o.studentUid], x.early ? "곧 조퇴 시간이에요" : "곧 외출 시간이에요", x.early ? x.outS + " 하원 · " + (o.academy || "") + " · 오늘은 돌아오지 않아도 돼요" : x.outS + " 출발 · " + (o.academy || "") + " · " + x.outE + "까지 돌아와요"));
         const g = (o.branch || "") + "|" + x.outS + (x.early ? "|e" : ""); (leaveGroups[g] = leaveGroups[g] || { branch: o.branch || "", outS: x.outS, early: !!x.early, names: [] }).names.push(o.studentName || "학생");
       }
-      if (!x.early && !cur.returnedAt && !cur.sentReturn && m >= b && m < b + 15) {
+      if (!x.early && !x.via && !cur.returnedAt && !cur.sentReturn && m >= b && m < b + 15) {
         upd.sentReturn = Date.now(); stats.back++;
         jobs.push(pushTo(db, [o.studentUid], "돌아올 시간이에요", "도착하면 앱에서 [복귀했어요]를 눌러 주세요"));
       }
-      if (!x.early && !cur.returnedAt && !cur.sentLate && m >= b + 15 && m <= b + 180) {
+      if (!x.early && !x.via && !cur.returnedAt && !cur.sentLate && m >= b + 15 && m <= b + 180) {
         upd.sentLate = Date.now(); upd.late = true; stats.late++;
         jobs.push(staffOf(o.branch || "").then(st => pushTo(db, st, "미복귀: " + (o.studentName || "학생"), x.outE + " 복귀 예정 · " + (o.academy || "") + " · 외출 관리에서 처리해 주세요")));
       }
