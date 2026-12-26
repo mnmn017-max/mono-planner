@@ -889,3 +889,4 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .dft-sr .t{display:flex;flex-direction:column;min-width:0}.dft-sr .t b{font-size:13px;color:#2A1A14}.dft-sr .t small{font-size:11px;color:#9C8A84;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dft-sr .s{display:flex;align-items:center;gap:8px;flex:none}.dft-sr .s b{font-size:14px;color:#2A1A14;font-variant-numeric:tabular-nums}
 .dft-row input[type=date]:disabled{opacity:.6}
+.dft-mh.dft-mh-row{flex-direction:row;align-items:center;justify-content:space-between;gap:12px}.dft-mh.dft-mh-row>div{min-width:0;display:flex;flex-direction:column;gap:2px}.dft-mh.dft-mh-row button{flex:none}
