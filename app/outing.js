@@ -409,7 +409,7 @@
       + '<div id="ogf-times" style="margin-top:8px"></div>'
       + '<div class="og-row" style="margin-top:10px"><div><label class="og-lab" for="ogf-sd">시작일</label><input type="date" class="og-in" id="ogf-sd" value="' + esc(mode === 'change' && r && r.startDate < t ? t : (r && r.startDate || t)) + '"></div><div><label class="og-lab" for="ogf-ed">종료일 (모르면 비워 두세요)</label><input type="date" class="og-in" id="ogf-ed" value="' + esc(r && r.endDate || '') + '"></div></div></div>'
       + '<div id="ogf-once"><div class="og-row"><div><label class="og-lab" for="ogf-dt">날짜</label><input type="date" class="og-in" id="ogf-dt" value="' + esc(r && r.date || t) + '" min="' + t + '"></div>'
-      + '<div><label class="og-lab" for="ogf-os">나가는 시각</label><input type="time" class="og-in" id="ogf-os" value="' + esc(s0.s || '') + '"></div><div id="ogf-oew"><label class="og-lab" for="ogf-oe">돌아오는 시각</label><input type="time" class="og-in" id="ogf-oe" value="' + esc(r && r.early ? '' : (s0.e || '')) + '"></div></div>'
+      + '<div><label class="og-lab" for="ogf-os" id="ogf-osl">나가는 시각</label><input type="time" class="og-in" id="ogf-os" value="' + esc(s0.s || '') + '"></div><div id="ogf-oew"><label class="og-lab" for="ogf-oe">돌아오는 시각</label><input type="time" class="og-in" id="ogf-oe" value="' + esc(r && r.early ? '' : (s0.e || '')) + '"></div></div>'
       + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--tx2);margin-top:10px;cursor:pointer"><input type="checkbox" id="ogf-early" ' + (r && r.early ? 'checked' : '') + ' style="accent-color:var(--burg)">오늘은 돌아오지 않아요 <span style="color:var(--tx3)">(조퇴 · 일찍 하원)</span></label></div>'
       + '<div id="ogf-abs"><div class="og-row"><div><label class="og-lab" for="ogf-as">첫날</label><input type="date" class="og-in" id="ogf-as" value="' + esc(r && r.kind === 'absent' ? r.startDate : t) + '"></div><div><label class="og-lab" for="ogf-ae">마지막 날</label><input type="date" class="og-in" id="ogf-ae" value="' + esc(r && r.kind === 'absent' ? (r.endDate || r.startDate) : t) + '"></div></div><div style="font-size:12.5px;color:var(--tx3);margin-top:6px" id="ogf-absn"></div></div>'
       + '<div style="max-width:200px" id="ogf-trw"><label class="og-lab" for="ogf-tr">이동 시간 (편도, 분)</label><input type="number" class="og-in" id="ogf-tr" min="0" max="120" step="5" value="' + st.travel + '"></div>'
@@ -432,12 +432,13 @@
         $('ogf-once').style.display = st.kind === 'once' ? '' : 'none';
         var early = st.kind === 'once' && $('ogf-early').checked;
         $('ogf-oew').style.display = early ? 'none' : '';
+        $('ogf-osl').textContent = early ? '하원(나가는) 시각' : '나가는 시각';
         $('ogf-abs').style.display = st.kind === 'absent' ? '' : 'none';
         $('ogf-acl').textContent = st.kind === 'regular' ? '학원 이름' : st.kind === 'absent' ? '무슨 일정인가요' : '어디에 가나요';
         $('ogf-ac').placeholder = st.kind === 'regular' ? '예: 탑클래스학원' : st.kind === 'absent' ? '예: 가족 여행, 대회 참가' : early ? '예: 병원 진료, 집안 행사' : '예: 병원 진료, 가족 행사';
         $('ogf-sbl').textContent = st.kind === 'regular' ? '과목·내용' : st.kind === 'absent' ? '장소·자세한 내용 (선택)' : '자세한 내용 (선택)';
         $('ogf-sb').placeholder = st.kind === 'regular' ? '예: 수학 미적분 선행' : st.kind === 'absent' ? '예: 제주도 3박 4일' : '예: 진료 후 바로 복귀';
-        $('ogf-rs').placeholder = st.kind === 'absent' ? '예: 가족 여행으로 이 기간에는 스터디카페에 나오지 못해요.' : '예: 겨울방학 동안 수학 선행 수업을 들어요. 학원까지 버스로 15분 걸려요.';
+        $('ogf-rs').placeholder = early ? '예: 병원 진료가 있어 오늘은 4시에 먼저 하원해요.' : st.kind === 'absent' ? '예: 가족 여행으로 이 기간에는 스터디카페에 나오지 못해요.' : '예: 겨울방학 동안 수학 선행 수업을 들어요. 학원까지 버스로 15분 걸려요.';
         absN();
         $('ogf-trw').style.display = st.kind === 'regular' ? '' : 'none';
         ov.querySelectorAll('#ogf-days .og-day').forEach(function (b) { b.classList.toggle('on', !!st.days[b.getAttribute('data-d')]); b.setAttribute('aria-pressed', !!st.days[b.getAttribute('data-d')]); });
