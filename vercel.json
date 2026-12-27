@@ -15,6 +15,14 @@
     {
       "path": "/api/force-submit-exams",
       "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/notify-planner-nonsubmitters?slot=morning",
+      "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/notify-planner-nonsubmitters?slot=afternoon",
+      "schedule": "30 4 * * *"
     }
   ],
   "headers": [
