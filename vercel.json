@@ -28,6 +28,9 @@
     "api/deungbul-pdf.js": {
       "maxDuration": 60,
       "includeFiles": "node_modules/@sparticuz/chromium/bin/**"
+    },
+    "api/card-archive.js": {
+      "includeFiles": "wordtest.js"
     }
   },
   "rewrites": [

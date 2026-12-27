@@ -191,26 +191,28 @@ service cloud.firestore {
       allow read: if isMember();
       allow write: if isStaff();
     }
+    // 단어 시험지에는 뜻(정답)이 있음 → 선생님만. 학생은 서버(/api/sec wordMeta·wordStart)로
     match /wordTests/{id} {
-      allow read: if isMember();
+      allow read: if isStaff();
       allow write: if isStaff();
+    }
+    // 응시 중 문제·정답 보관 (서버만 씀)
+    match /wordSessions/{id} {
+      allow read, write: if false;
     }
     match /wordSeries/{id} {
       allow read, write: if isStaff();
     }
     match /wordAssign/{id} {
       allow read: if isStaff() || owns('studentUid');
-      // 학생: 미통과 시 본인 재시험만 자동 생성 가능
-      allow create: if isStaff()
-        || (willOwn('studentUid') && request.resource.data.kind == 'retest');
-      // 학생: 본인 응시 상태만 갱신 (누구의 어떤 시험인지는 못 바꿈)
-      allow update: if isStaff()
-        || (owns('studentUid') && onlyChanges(['status', 'attempts', 'lastResultId', 'doneAt', 'bestScore', 'note']));
+      // 채점·통과 처리·재시험 배정은 서버(/api/sec wordSubmit)만
+      allow create: if isStaff();
+      allow update: if isStaff();
       allow delete: if isStaff();
     }
     match /wordResults/{id} {
       allow read: if isStaff() || owns('studentUid');
-      allow create: if isStaff() || willOwn('studentUid');
+      allow create: if isStaff();
       allow update, delete: if isStaff();
     }
 

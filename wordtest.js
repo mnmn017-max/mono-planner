@@ -1295,6 +1295,8 @@
   var F = function () { return window.MP_FB; };
   var ME = function () { return F().me(); };
   var MY = { assigns: [], tests: {}, loadedAt: 0 };
+  // 학생은 단어 시험지(뜻 = 정답)를 직접 읽지 못함 → 이름·문항 수만 서버에서, 문제·채점도 서버가 함
+  function isStu() { var p = (ME() || {}).profile || {}; return p.role === 'student'; }
 
   function loadMine(force) {
     if (!force && Date.now() - MY.loadedAt < 15000) return Promise.resolve(MY);
@@ -1302,6 +1304,13 @@
     return DB.assignsOf(uid).then(function (as) {
       MY.assigns = as; MY.loadedAt = Date.now();
       var need = {}; as.forEach(function (a) { if (a.testId && !MY.tests[a.testId]) need[a.testId] = 1; });
+      if (isStu()) {
+        var ids = Object.keys(need); if (!ids.length) return MY;
+        return window.secApi('wordMeta', { testIds: ids }).then(function (r) {
+          Object.keys(r.tests || {}).forEach(function (id) { var t = r.tests[id]; MY.tests[id] = { id: id, title: t.title, folderId: t.folderId, type: t.type, order: t.order, words: new Array(t.n || 0).fill(null) }; });
+          return MY;
+        }).catch(function () { return MY; });
+      }
       return Promise.all(Object.keys(need).map(function (id) { return DB.get('wordTests', id).then(function (t) { if (t) MY.tests[id] = t; }); })).then(function () { return MY; });
     });
   }
@@ -1406,8 +1415,11 @@
     var fi = U.shuffle(FILL); while (ds.length < 4 && fi.length) { var f = fi.pop(); if (f !== w.ko && ds.indexOf(f) < 0) ds.push(f); }
     return U.shuffle(ds.concat([w.ko]));
   }
+  // 서버(lib/word.js)도 같은 보기 만들기 규칙을 쓰도록 노출
+  WT._FILL = FILL; WT._makeOptions = makeOptions;
   var T = null; // 현재 응시 상태
   WT.startTest = function (assignId) {
+    if (isStu()) return startTestServer(assignId);
     var a = MY.assigns.filter(function (x) { return x.id === assignId; })[0];
     var p = a ? Promise.resolve(a) : DB.get('wordAssign', assignId);
     p.then(function (asg) {
@@ -1436,6 +1448,26 @@
       });
     }).catch(function (e) { U.toast('시험을 열지 못했어요: ' + (e.message || e)); });
   };
+  function startTestServer(assignId) {
+    var a = MY.assigns.filter(function (x) { return x.id === assignId; })[0];
+    var p = a ? Promise.resolve(a) : DB.get('wordAssign', assignId);
+    p.then(function (asg) {
+      if (!asg) { U.toast('시험을 찾지 못했어요'); return; }
+      return window.secApi('wordStart', { assignId: asg.id }).then(function (r) {
+        if (r.empty === 'review') { U.toast('틀린 단어가 없어서 오답 모음은 통과예요!'); refreshHome(); return; }
+        if (r.empty) { U.toast('단어가 없는 시험이에요. 선생님께 알려 주세요'); return; }
+        var key = 'wt_sess_' + asg.id, saved = null; try { saved = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { }
+        var qs = (r.qs || []).map(function (q) { return { en: q.en, opts: q.opts, rv: q.rv, ans: null, unknown: false }; });
+        // 같은 문제로 이어서 풀기: 이 기기에 저장된 답을 다시 채움
+        if (saved && saved.qs && saved.qs.length === qs.length && saved.qs.every(function (x, i) { return x.en === qs[i].en; })) {
+          qs.forEach(function (q, i) { q.ans = saved.qs[i].ans; q.unknown = !!saved.qs[i].unknown; });
+        }
+        T = { id: asg.id, qs: qs, cur: saved && saved.cur && saved.cur < qs.length ? saved.cur : 0, start: r.start || Date.now(), server: true };
+        T.a = asg; T.key = key; T.type = r.type === 'sa' ? 'sa' : 'mc';
+        openRunner();
+      });
+    }).catch(function (e) { U.toast('시험을 열지 못했어요: ' + (e.message || e)); });
+  }
   function saveSess() { try { var c = Object.assign({}, T); delete c.a; localStorage.setItem(T.key, JSON.stringify(c)); } catch (e) { } }
   var full = null, tick = null;
   function closeRunner() { if (tick) clearInterval(tick); tick = null; document.removeEventListener('keydown', onKey); if (full) full.remove(); full = null; document.body.style.overflow = ''; }
@@ -1518,7 +1550,19 @@
   }
   window.addEventListener('popstate', function () { if (full && T) { saveSess(); closeRunner(); refreshHome(); } });
 
+  function submitServer() {
+    full.innerHTML = '<div style="flex:1;display:flex;align-items:center;justify-content:center;color:#8A7B7B;font-size:14px">채점하는 중...</div>';
+    var ans = T.qs.map(function (q) { return { ans: q.ans, unknown: !!q.unknown }; });
+    window.secApi('wordSubmit', { assignId: T.a.id, ans: ans }).then(function (r) {
+      try { localStorage.removeItem(T.key); } catch (e) { }
+      showResult(r.res, r.retest);
+    }).catch(function (e) {
+      full.innerHTML = '<div style="flex:1;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:20px;text-align:center"><b>제출하지 못했어요</b><span style="font-size:13px;color:#8A7B7B">' + esc(e.message || '') + '<br>푼 내용은 이 기기에 저장돼 있어요. 인터넷 연결을 확인하고 다시 들어와 제출해 주세요.</span><button class="s" data-x style="height:44px;padding:0 18px">닫기</button></div>';
+      var x = full.querySelector('[data-x]'); if (x) x.onclick = function () { closeRunner(); refreshHome(); };
+    });
+  }
   function submit() {
+    if (T && T.server) return submitServer();
     var a = T.a, mainQs = T.qs.filter(function (q) { return !q.rv; }), n = mainQs.length, cut = WT.cutCount(n, a);
     function grade(q) { var ok = !q.unknown && (T.type === 'mc' ? q.ans === q.ko : WT.gradeSA(q.ans, q.ko)); return { en: q.en, ko: q.ko, given: q.unknown ? '' : (q.ans || ''), ok: ok, unknown: !!q.unknown }; }
     var answers = mainQs.map(grade), review = T.qs.filter(function (q) { return q.rv; }).map(grade);
