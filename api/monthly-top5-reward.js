@@ -111,15 +111,23 @@ module.exports = async function handler(req, res) {
 
     // branch별 시간 집계
     const timeByBranchUid = {}; // branch -> { uid: secs }
+    // 학생 기기가 기록한 공부 시간이라 하루 18시간을 넘는 기록은 하루 18시간까지만 인정 (조작·오류 방지)
+    const dayTotals = {};
     todoSnap.docs.forEach((d) => {
       const t = d.data();
       if (!t.studyTime || !t.uid || !studentByUid[t.uid]) return;
       const parts = String(t.studyTime).split(':');
       const secs = (parseInt(parts[0]) || 0) * 3600 + (parseInt(parts[1]) || 0) * 60 + (parseInt(parts[2]) || 0);
       if (secs <= 0) return;
-      const branch = studentByUid[t.uid].branch;
+      const k = t.uid + '|' + (t.date || '');
+      dayTotals[k] = (dayTotals[k] || 0) + secs;
+    });
+    Object.keys(dayTotals).forEach((k) => {
+      const uid = k.split('|')[0];
+      const secs = Math.min(dayTotals[k], 18 * 3600);
+      const branch = studentByUid[uid].branch;
       if (!timeByBranchUid[branch]) timeByBranchUid[branch] = {};
-      timeByBranchUid[branch][t.uid] = (timeByBranchUid[branch][t.uid] || 0) + secs;
+      timeByBranchUid[branch][uid] = (timeByBranchUid[branch][uid] || 0) + secs;
     });
 
     let branchesProcessed = 0, awarded = 0, alreadyAwarded = 0;
