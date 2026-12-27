@@ -4168,16 +4168,24 @@ function _awardGradeLevelRewardGo(studentUid, branch, subjectLabel, gradeValue, 
 function _awardExamRewards(studentUid, exam, results, prevScores, electiveChoices){
   _gradUids().then(function(g){ if (!g[studentUid]) _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoices); });
 }
+// 같은 학생·같은 사유의 상점이 이미 있으면 다시 주지 않음 — 예전 '성적 누락 복구'를 여러 번 누르면
+// 같은 시험 상점이 여러 번 나가던 오류(2026-09-04 일괄 복구 때 227건 중복) 방지
+function _addPointOnce(data){
+  return getDocs(query(collection(db,'points'), where('studentUid','==',data.studentUid), where('reason','==',data.reason))).then(function(snap){
+    if (!snap.empty) return false;
+    return addDoc(collection(db,'points'), data).then(function(){ return true; });
+  }).catch(function(){ return false; });
+}
 function _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoices){
   var branch = getBranch();
   var examDateStr = _examTodayDateStr();
 
   // 1) 시험 응시 자체에 대한 상점 (+3, 시험 1회 완주당 1번)
-  addDoc(collection(db,'points'), {
+  _addPointOnce({
     branch: branch, studentUid: studentUid, type:'plus',
     reason: '시험 응시 완료 ('+exam.title+') (자동)', points: 3,
     givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
-  }).catch(function(){});
+  });
 
   results.forEach(function(r){
     if (!r) return;
@@ -4188,11 +4196,11 @@ function _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoi
     // 2) 이전 시험 대비 점수 상승 시 과목당 +10
     // 같은 과목(subj 키)끼리만 비교되므로 이걸로 충분함 - 연습용 시험도 향상 판정에 포함
     if (prevScores && prevScores[subj] != null && r.score > prevScores[subj]) {
-      addDoc(collection(db,'points'), {
+      _addPointOnce({
         branch: branch, studentUid: studentUid, type:'plus',
         reason: subjName+' 성적 향상 ('+prevScores[subj]+'점→'+r.score+'점, '+exam.title+') (자동)', points: 10,
         givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
-      }).catch(function(){});
+      });
     }
 
     // 3) 등급 기반 상점 - 1등급 +10, 2등급 +5 (선택과목별 등급컷이 있으면 그걸 우선 씀)
@@ -10063,7 +10071,9 @@ function _plannerPenaltyCheck(pk,today){
     if(!snap.empty){ localStorage.setItem(pk,'1'); return; } // 이미 있으면 스킵
     getDoc(doc(db,'planners',currentUser.uid+'_'+today)).then(function(d){
       if(!d.exists()){
-        addDoc(collection(db,'points'),{
+        // 문서 번호를 날짜로 고정 → 동시에 여러 번 확인돼도 벌점은 1건만 (예전엔 같은 초에 최대 23건 중복)
+        setDoc(doc(db,'points','auto_'+currentUser.uid+'_nosubmit_'+today),{
+          branch:getBranch(),
           studentUid:currentUser.uid,
           type:'minus',
           reason:'플래너 미제출 ('+today+') (자동)',
@@ -10071,7 +10081,7 @@ function _plannerPenaltyCheck(pk,today){
           givenBy:'system',
           givenByName:'자동지급',
           createdAt:serverTimestamp()
-        });
+        }).catch(function(){});
         localStorage.setItem(pk,'1');
       } else {
         localStorage.setItem(pk,'1'); // 제출했으면 체크만
@@ -10081,7 +10091,7 @@ function _plannerPenaltyCheck(pk,today){
     // Firestore 조회 실패 시 localStorage로만 fallback
     getDoc(doc(db,'planners',currentUser.uid+'_'+today)).then(function(d){
       if(!d.exists()){
-        addDoc(collection(db,'points'),{branch:getBranch(),studentUid:currentUser.uid,type:'minus',reason:'플래너 미제출 ('+today+') (자동)',points:1,givenBy:'system',givenByName:'자동지급',createdAt:serverTimestamp()});
+        setDoc(doc(db,'points','auto_'+currentUser.uid+'_nosubmit_'+today),{branch:getBranch(),studentUid:currentUser.uid,type:'minus',reason:'플래너 미제출 ('+today+') (자동)',points:1,givenBy:'system',givenByName:'자동지급',createdAt:serverTimestamp()}).catch(function(){});
         localStorage.setItem(pk,'1');
       }
     }).catch(function(){});

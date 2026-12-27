@@ -180,15 +180,25 @@ async function awardGradeLevelReward(studentUid, branch, subjectLabel, gradeValu
   } catch (e) {}
 }
 
+// 같은 학생·같은 사유 상점이 이미 있으면 다시 주지 않음 (중복 지급 방지)
+async function addPointOnce(data) {
+  try {
+    var dup = await db.collection('points').where('studentUid', '==', data.studentUid).where('reason', '==', data.reason).limit(1).get();
+    if (!dup.empty) return false;
+    await db.collection('points').add(Object.assign({}, data, { createdAt: admin.firestore.FieldValue.serverTimestamp() }));
+    return true;
+  } catch (e) { return false; }
+}
+
 async function awardExamRewards(studentUid, branch, exam, results, prevScores, subjectNameCache) {
   try { var su = await db.collection('users').doc(studentUid).get(); if (su.exists && su.data().graduated === true) return; } catch (e) {} // 졸업생은 상점 없음
   var todayStr = examTodayDateStr();
 
-  await db.collection('points').add({
+  await addPointOnce({
     branch: branch, studentUid: studentUid, type: 'plus',
     reason: '시험 응시 완료 (' + exam.title + ') (자동)', points: 3,
-    givenBy: 'system', givenByName: '자동지급', createdAt: admin.firestore.FieldValue.serverTimestamp()
-  }).catch(function () {});
+    givenBy: 'system', givenByName: '자동지급'
+  });
 
   for (var i = 0; i < results.length; i++) {
     var r = results[i];
@@ -198,11 +208,11 @@ async function awardExamRewards(studentUid, branch, exam, results, prevScores, s
 
     // 같은 과목(r.subject 키)끼리만 비교되므로 이걸로 충분함 - 연습용 시험도 향상 판정에 포함
     if (prevScores && prevScores[r.subject] != null && r.score > prevScores[r.subject]) {
-      await db.collection('points').add({
+      await addPointOnce({
         branch: branch, studentUid: studentUid, type: 'plus',
         reason: subjName + ' 성적 향상 (' + prevScores[r.subject] + '점→' + r.score + '점, ' + exam.title + ') (자동)', points: 10,
-        givenBy: 'system', givenByName: '자동지급', createdAt: admin.firestore.FieldValue.serverTimestamp()
-      }).catch(function () {});
+        givenBy: 'system', givenByName: '자동지급'
+      });
     }
 
     if (subjDef && subjDef.gradeCutoffsEnabled && subjDef.gradeCutoffs) {
