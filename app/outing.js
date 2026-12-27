@@ -151,6 +151,11 @@
   /* 학생현황 위 '오늘 외출 · 결석' 요약 칸 */
   function statusCard() {
     var host = document.getElementById('og-status-host'); if (!host) return;
+    // 외출 신청 목록이 아직 안 왔으면 같은 크기의 자리표시 카드를 먼저 보여 줌 (나중에 카드가 튀어나와 화면이 밀리지 않게)
+    if (!O.reqsReady) {
+      if (!host.innerHTML.trim()) host.innerHTML = '<div class="card og-sc-card"><div class="card-h"><div class="card-title">오늘 외출 · 결석</div></div><div class="og-sc-none" style="padding:6px 2px 2px">불러오는 중…</div></div>';
+      return;
+    }
     var td = today(), now = nowM();
     var g = { late: [], out: [], abs: [], next: [], gone: [], back: 0 };
     O.reqs.forEach(function (r) { if (absOn(r, td)) g.abs.push({ r: r }); });
@@ -196,6 +201,18 @@
         var v = e.target.closest('[data-ogrev]'); if (v) openReview(v.getAttribute('data-ogrev'));
       });
     }
+  }
+  // 학생현황 화면에 '오늘 외출·결석' 자리(og-status-host)가 생기는 순간 바로 그림 — 예전엔 1.5초를 고정으로 기다렸고,
+  // 학생 목록이 늦게 오면 다음 30초 갱신까지 비어 있을 수 있었음
+  function watchStatusHost() {
+    if (document.getElementById('og-status-host')) { decorateCards(); }
+    if (O.hostObs) return;
+    O.hostObs = new MutationObserver(function () {
+      var h = document.getElementById('og-status-host');
+      if (h && !h.innerHTML.trim()) decorateCards();
+      if (h && document.querySelector('.s-card') && !h._decorated) { h._decorated = 1; decorateCards(); }
+    });
+    O.hostObs.observe(document.body, { childList: true, subtree: true });
   }
   function decorateCards() {
     if (!isStaff()) return;
@@ -709,6 +726,7 @@
     var f = F();
     O.unsub = f.onSnapshot(f.query(f.collection(f.db, 'outingRequests'), f.where('branch', '==', me().branch)), function (s) {
       O.reqs = s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      O.reqsReady = true;
       badge(); decorateCards();
       var host = document.getElementById('og-teacher'); if (host && !document.getElementById('og-ov')) drawTeacher();
     }, function (e) { console.warn('[외출] 불러오기 실패', e); });
@@ -1113,14 +1131,14 @@
         var a = document.createElement('div'); a.className = x[2]; a.id = x[1]; a.dataset.idx = '17'; a.setAttribute('onclick', 'teacherTab(17)'); a.innerHTML = ICON + x[3];
         ref.parentNode.insertBefore(a, ref);
       });
-      setTimeout(function () { css(); listen(); listenOutsFresh(); }, 800);
+      setTimeout(function () { css(); listen(); listenOutsFresh(); }, 0); // 기다리지 않고 바로 구독 시작
       if (!O.decTick) O.decTick = setInterval(function () { if (!isStaff()) return; listenOutsFresh(); decorateCards(); }, 30000);
       return r;
     };
     window.buildTeacherTabs._og = true;
     var _rt = window.renderTeacher;
     window.renderTeacher = function (i) {
-      if (i === 0) setTimeout(decorateCards, 1500);
+      if (i === 0) watchStatusHost();
       if (i !== 17) return _rt.apply(this, arguments);
       try { _rt.call(this, -1); } catch (e) { }
       var c = document.getElementById('teacher-content');
