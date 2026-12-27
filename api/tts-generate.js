@@ -17,6 +17,23 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: "POST 요청만 허용됩니다." });
   }
 
+  // 로그인한 회원만 (로그인 없이 호출해서 음성 요금을 쓰지 못하게)
+  try {
+    const admin = require("firebase-admin");
+    if (!admin.apps.length) {
+      const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+      let j; try { j = JSON.parse(Buffer.from(raw, "base64").toString("utf-8")); } catch (e) { j = JSON.parse(raw); }
+      admin.initializeApp({ credential: admin.credential.cert(j) });
+    }
+    const h = req.headers["authorization"] || "";
+    if (!h.startsWith("Bearer ")) return res.status(401).json({ error: "로그인이 필요합니다." });
+    const uid = (await admin.auth().verifyIdToken(h.substring(7))).uid;
+    const u = await admin.firestore().collection("users").doc(uid).get();
+    if (!u.exists || ["student", "teacher", "master"].indexOf(u.data().role) < 0) return res.status(403).json({ error: "권한이 없습니다." });
+  } catch (e) {
+    return res.status(401).json({ error: "로그인이 필요합니다." });
+  }
+
   const apiKey = process.env.GOOGLE_TTS_API_KEY;
   if (!apiKey) {
     return res.status(500).json({ error: "GOOGLE_TTS_API_KEY 환경변수가 Vercel에 설정되어 있지 않습니다." });
@@ -27,7 +44,7 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ error: "읽어줄 문구가 없습니다." });
   }
 
-  const voice = voiceName || "ko-KR-Neural2-A";
+  const voice = /^ko-KR-[A-Za-z0-9-]{1,40}$/.test(String(voiceName || "")) ? voiceName : "ko-KR-Neural2-A";
 
   try {
     const response = await fetch(

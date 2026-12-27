@@ -62,7 +62,25 @@ module.exports = async function handler(req, res) {
   }
 
   const db = admin.firestore();
-  const uniqueTargets = Array.from(new Set(targetUids)).filter(function (uid) { return uid !== callerUid; });
+  let uniqueTargets = Array.from(new Set(targetUids.map(String))).filter(function (uid) { return uid !== callerUid; }).slice(0, 300);
+
+  // 보내는 사람 권한 확인 — 선생님·마스터는 자기 지점 사람에게(마스터는 전체),
+  // 학생·학부모는 선생님에게, 또는 같은 채팅방 참여자에게만 보낼 수 있음 (사칭·스팸 알림 방지)
+  const callerDoc = await db.collection("users").doc(callerUid).get();
+  if (!callerDoc.exists || callerDoc.data().suspended === true) {
+    res.status(403).json({ error: "권한이 없습니다." });
+    return;
+  }
+  const caller = callerDoc.data();
+  const isStaffCaller = caller.role === "teacher" || caller.role === "master";
+  let roomMembers = null;
+  if (!isStaffCaller && data && data.roomId) {
+    try {
+      const room = await db.collection("chatRooms").doc(String(data.roomId)).get();
+      const parts = room.exists ? (room.data().participants || []) : [];
+      if (parts.indexOf(callerUid) >= 0) roomMembers = parts;
+    } catch (e) { }
+  }
 
   if (uniqueTargets.length === 0) {
     res.status(200).json({ sent: 0, skipped: 0, failed: 0, details: [] });
@@ -81,7 +99,17 @@ module.exports = async function handler(req, res) {
 
   uniqueTargets.forEach(function (uid, i) {
     const userDoc = userDocs[i];
-    const token = userDoc && userDoc.exists ? userDoc.data().fcmToken : null;
+    const target = userDoc && userDoc.exists ? userDoc.data() : null;
+    const allowed = target && (
+      (isStaffCaller && (caller.role === "master" || !target.branch || !caller.branch || target.branch === caller.branch)) ||
+      (!isStaffCaller && (target.role === "teacher" || target.role === "master")) ||
+      (!isStaffCaller && roomMembers && roomMembers.indexOf(uid) >= 0)
+    );
+    if (!allowed) {
+      details.push({ uid: uid, status: "skipped", reason: "not-allowed" });
+      return;
+    }
+    const token = target.fcmToken || null;
     if (!token) {
       details.push({ uid: uid, status: "skipped", reason: "no-token" });
       return;

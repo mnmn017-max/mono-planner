@@ -38,6 +38,10 @@
     {
       "source": "/api/df",
       "destination": "/api/card-archive?df=1"
+    },
+    {
+      "source": "/api/sec",
+      "destination": "/api/card-archive?sec=1"
     }
   ]
 }

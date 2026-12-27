@@ -121,7 +121,8 @@ async function runCleanup() {
 module.exports = async function handler(req, res) {
   // 1) Vercel Cron이 호출하는 경우 - Authorization 헤더 검증
   const authHeader = req.headers["authorization"] || "";
-  const isCron = authHeader === `Bearer ${process.env.CRON_SECRET}`;
+  // 비밀값이 비어 있으면 'Bearer undefined'로 통과되지 않도록 값이 있을 때만 비교
+  const isCron = !!process.env.CRON_SECRET && authHeader === `Bearer ${process.env.CRON_SECRET}`;
 
   // 2) 앱의 마스터 도구에서 호출하는 경우 - Firebase ID 토큰 검증 + master 권한 확인
   let isMasterUser = false;

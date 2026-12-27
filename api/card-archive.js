@@ -15,6 +15,8 @@ function ensure() {
 module.exports = async function handler(req, res) {
   // Daily Finale 독서 API (/api/df → 여기로 연결: Vercel 함수 개수 제한 때문에 같은 함수에서 처리)
   if (req.query && req.query.df) return require("../lib/df.js")(req, res);
+  // 보안 서버 기능 (/api/sec → 여기로 연결): 자동 상점·벌점 상쇄 등 학생 기기가 직접 쓰면 안 되는 기록
+  if (req.query && req.query.sec) return require("../lib/sec.js")(req, res);
   if (req.method !== "POST") return res.status(405).json({ error: "POST만 허용" });
   try { ensure(); } catch (e) { return res.status(500).json({ error: "서버 설정 오류: " + e.message }); }
   const h = req.headers["authorization"] || "";

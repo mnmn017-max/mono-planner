@@ -45,7 +45,8 @@ service cloud.firestore {
         || (signedIn() && userId == uid() && onlyChanges([
               'name', 'school', 'grade', 'univ', 'dept', 'goal', 'univLogo',
               'fcmToken', 'fcmTokenUpdatedAt', 'subjects',
-              'plannerStreak', 'plannerStreakLastDate', 'avatar', 'notifPrefs', 'parentFeedSeenAt']));
+              'avatar', 'notifPrefs', 'parentFeedSeenAt']));
+      // plannerStreak(연속 제출 일수)는 서버만 바꿈 — 30일 연속 상점 조작 방지
       allow delete: if false; // 마스터만 (위 공통 규칙)
     }
 
@@ -58,7 +59,12 @@ service cloud.firestore {
     }
     match /planners/{id} {
       allow read: if isStaff() || idIsMine(id) || owns('uid');
-      allow create, update: if isStaff() || (idIsMine(id) && willOwn('uid'));
+      // 제출 시각(submittedAt)은 서버 시각으로만 — 연속 제출·지연 판정에 쓰임
+      allow create: if isStaff() || (idIsMine(id) && willOwn('uid')
+                       && (!('submittedAt' in request.resource.data) || request.resource.data.submittedAt == request.time));
+      allow update: if isStaff() || (idIsMine(id) && willOwn('uid')
+                       && (!changed().hasAny(['submittedAt']) || request.resource.data.submittedAt == request.time)
+                       && keeps(['late']));
       allow delete: if isStaff();
     }
     match /dailyMemos/{id} {
@@ -75,12 +81,13 @@ service cloud.firestore {
     // ---------- 포인트·성적 ----------
     match /points/{id} {
       allow read: if isStaff() || owns('studentUid');
-      // 학생 앱이 자동 지급(출석·플래너·시험 보상 등)을 직접 기록함 → 본인 것만, 상점은 1건 최대 20점
+      // 상점(plus)·상쇄(offset)·사용(spend)은 선생님 또는 서버(/api/sec)만 기록.
+      // 학생 기기는 본인 '플래너 미제출' 자동 벌점(1점)만 기록할 수 있음
       allow create: if isStaff() || (willOwn('studentUid')
-                       && request.resource.data.type in ['plus', 'minus', 'offset']
-                       && request.resource.data.points is number
-                       && request.resource.data.points > 0
-                       && (request.resource.data.type != 'plus' || request.resource.data.points <= 20));
+                       && request.resource.data.type == 'minus'
+                       && request.resource.data.points == 1
+                       && request.resource.data.reason is string
+                       && request.resource.data.reason.matches('^플래너 미제출 \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\) \\(자동\\)$'));
       allow update, delete: if isStaff();
     }
     match /grades/{id} {

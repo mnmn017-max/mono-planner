@@ -1362,10 +1362,12 @@ function _playCloudTts(text, voiceName, volume){
     _playBase64Mp3(_cloudTtsCache[cacheKey], volume);
     return;
   }
-  fetch('/api/tts-generate', {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({text: text, voiceName: voiceName})
+  (currentUser ? currentUser.getIdToken() : Promise.reject(new Error('로그인 필요'))).then(function(t){
+    return fetch('/api/tts-generate', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json', 'Authorization':'Bearer '+t},
+      body: JSON.stringify({text: text, voiceName: voiceName})
+    });
   }).then(function(r){
     if (!r.ok) return r.json().then(function(e){ throw new Error(e.error || ('HTTP '+r.status)); });
     return r.json();
@@ -4117,6 +4119,9 @@ var GRADE_REWARD_START_DATE = '2026-08-22';
 // 등급 기반 상점 (1등급 +10 / 2등급 +5) - 어디서 호출되든(자동채점/수동검토/수동입력) 동일하게 동작,
 // 이미 지급된 적 있으면 중복 지급하지 않음(재저장/재수정에도 안전)
 function _awardGradeLevelReward(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr){
+  // 학생 기기에서는 상점을 만들지 않음 — 앱 시험 결과의 등급 상점은 서버가 채점하면서 지급하고,
+  // 학생이 직접 입력한 성적은 선생님이 확인·수정할 때(선생님 기기) 지급됨
+  if (!currentProfile || (currentProfile.role !== 'teacher' && currentProfile.role !== 'master')) return;
   if (!examDateStr || examDateStr < GRADE_REWARD_START_DATE) return;
   var pts = gradeValue === '1' ? 10 : gradeValue === '2' ? 5 : 0;
   if (!pts) return;
@@ -7871,52 +7876,18 @@ window.doSubmitPlanner = function() {
 
 // 오늘 할 일 100% 달성 시 상점 +3 (단, 항목 5개 초과일 때만 - 너무 적은 목표로 쉽게 채우는 것 방지)
 function _awardPlannerGoalBonus(today){
-  getDocs(query(collection(db,'todos'), where('uid','==',currentUser.uid), where('date','==',today))).then(function(snap){
-    var todos = snap.docs.map(function(d){return d.data();});
-    if (todos.length <= 5) return; // 5개 이하는 제외
-    var doneCount = todos.filter(function(t){ return t.status === 'done'; }).length;
-    if (doneCount !== todos.length) return; // 100% 아니면 제외
-    addDoc(collection(db,'points'), {
-      branch: getBranch(), studentUid: currentUser.uid, type:'plus',
-      reason: '플래너 목표 100% 달성 ('+today+', '+todos.length+'개) (자동)', points: 3,
-      givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
-    }).then(function(){
-      alert('🎉 오늘 플래너 목표를 100% 달성했어요! 상점 3점이 자동 지급되었습니다.');
-    }).catch(function(){});
+  // 조건 확인과 지급은 서버가 함 (할 일 6개 이상 · 모두 완료)
+  secApi('auto',{kind:'plannerGoal',date:today}).then(function(r){
+    if (r && r.granted) alert('🎉 오늘 플래너 목표를 100% 달성했어요! 상점 3점이 자동 지급되었습니다.');
   }).catch(function(){});
 }
 
 // 연속 제출일수 갱신 + 30일 달성 시 자동 상점
 function _updatePlannerStreakAfterSubmit(today, isLate){
-  getDoc(doc(db,'users',currentUser.uid)).then(function(uDoc){
-    var data = uDoc.data() || {};
-    var prevStreak = data.plannerStreak || 0;
-    var lastDate = data.plannerStreakLastDate || null;
-
-    if (isLate) {
-      // 제출 지연은 "제출은 했으나" 연속 기록에는 반영하지 않음 (스트릭 끊김 처리)
-      updateDoc(doc(db,'users',currentUser.uid), {plannerStreak: 0, plannerStreakLastDate: today}).catch(function(){});
-      return;
-    }
-
-    var yesterday = _dateStrAddDays(today, -1);
-    var newStreak = (lastDate === yesterday) ? prevStreak + 1 : 1;
-
-    updateDoc(doc(db,'users',currentUser.uid), {
-      plannerStreak: newStreak,
-      plannerStreakLastDate: today
-    }).then(function(){
-      if (newStreak > 0 && newStreak % 30 === 0) {
-        addDoc(collection(db,'points'), {
-          branch: getBranch(), studentUid: currentUser.uid, type:'plus',
-          reason: '플래너 '+newStreak+'일 연속 제출 (자동)', points: 20,
-          givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
-        }).then(function(){
-          alert('🎉 플래너 '+newStreak+'일 연속 제출 달성! 상점 20점이 자동 지급되었습니다.');
-        });
-      }
-    }).catch(function(){});
-  });
+  // 연속 제출 일수는 서버가 제출 시각을 보고 계산·저장하고, 30일마다 상점 +20 지급
+  secApi('auto',{kind:'streak',date:today}).then(function(r){
+    if (r && r.granted) alert('🎉 플래너 '+r.streak+'일 연속 제출 달성! 상점 20점이 자동 지급되었습니다.');
+  }).catch(function(){});
 }
 
 function _dateStrAddDays(dateStr, days){
@@ -9922,18 +9893,15 @@ function autoTop5EntryPoints(){
   var month = kst.getFullYear()+'-'+String(kst.getMonth()+1).padStart(2,'0');
   var key = 'top5Entry_'+currentUser.uid+'_'+month;
   if (localStorage.getItem(key)) return;
+  // TOP5 집계는 서버가 함 — 하루 한 번만 확인
+  var dayKey = 'top5Chk_'+currentUser.uid+'_'+kst.toISOString().slice(0,10);
+  if (localStorage.getItem(dayKey)) return;
+  localStorage.setItem(dayKey,'1');
 
-  _computeMonthlyTop5(getBranch(), month).then(function(top5Uids){
-    if (top5Uids.indexOf(currentUser.uid) === -1) return;
-    localStorage.setItem(key, '1');
-    addDoc(collection(db,'points'), {
-      branch: getBranch(), studentUid: currentUser.uid, type:'plus',
-      reason: month+' 순공시간 TOP5 진입 (자동)', points: 5,
-      givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
-    }).then(function(){
-      alert('🎉 이번 달 순공시간 TOP5에 진입했어요! 상점 5점이 자동 지급되었습니다.');
-    }).catch(function(){});
-  });
+  secApi('auto',{kind:'top5entry'}).then(function(r){
+    if (r && r.granted) localStorage.setItem(key, '1');
+    if (r && r.granted) alert('🎉 이번 달 순공시간 TOP5에 진입했어요! 상점 5점이 자동 지급되었습니다.');
+  }).catch(function(){});
 }
 
 function autoWeeklyPoints(){
@@ -9943,13 +9911,9 @@ function autoWeeklyPoints(){
   var key='weeklyPoints_'+currentUser.uid+'_'+wk;
   if(localStorage.getItem(key)) return;
   var weekAgo=new Date();weekAgo.setDate(weekAgo.getDate()-7);
-  getDocs(query(collection(db,'points'),where('studentUid','==',currentUser.uid),where('type','==','minus'),where('createdAt','>',weekAgo))).then(function(snap){
-    var reasons=[];
-    var minusDocs = snap.docs.map(function(d){return d.data();});
-    if(snap.empty){addDoc(collection(db,'points'),{branch:getBranch(),studentUid:currentUser.uid,type:'plus',reason:'주 단위 생활관리 벌점 없음 (자동)',points:5,givenBy:'system',givenByName:'자동지급',createdAt:serverTimestamp()});reasons.push('주 단위 벌점 없음 +5점');}
-    var hasAbsence = minusDocs.some(function(p){ return (p.reason||'').indexOf('결석')>=0; });
-    if(!hasAbsence){addDoc(collection(db,'points'),{branch:getBranch(),studentUid:currentUser.uid,type:'plus',reason:'주 단위 결석 없음 (자동)',points:5,givenBy:'system',givenByName:'자동지급',createdAt:serverTimestamp()});reasons.push('주 단위 결석 없음 +5점');}
+  secApi('auto',{kind:'weekly'}).then(function(r){
     localStorage.setItem(key,'1');
+    var reasons=(r&&r.granted)||[];
     if(reasons.length>0) alert('🎉 주간 상점 자동 지급!\n'+reasons.join('\n'));
   }).catch(function(){});
 }
@@ -11641,11 +11605,8 @@ window.submitOffsetPoints = function(){
   // type:'offset'이라는 세 번째 기록 유형 하나만 남긴다. 원래의 상점/벌점 개별 내역(type:'plus'/'minus')은
   // 절대 건드리지 않고 그대로 두되, 화면에서 "누적 상점"과 "누적 벌점"을 계산할 때 이 offset 합계만큼
   // 양쪽에서 똑같이 빼서 보여준다 (순점수=상점-벌점은 항상 그대로 유지됨 - 상쇄는 기록 정리일 뿐 특혜가 아님).
-  addDoc(collection(db,'points'), {
-    branch: getBranch(), studentUid: uid, type: 'offset',
-    reason: '상점으로 벌점 상쇄 ('+byName+')', points: amount,
-    givenBy: currentUser.uid, givenByName: byName, createdAt: serverTimestamp()
-  }).then(function(){
+  // 잔액 확인과 기록은 서버가 함 (동시에 여러 번 눌러도 보유 상점을 넘지 않음)
+  secApi('offset',{amount:amount, targetUid: uid}).then(function(){
     closeModal('modal-offset-points');
     alert(escapeHtml(name)+'님의 상점 '+amount+'점으로 벌점 '+amount+'점을 상쇄했습니다.');
     invalidateTeacherTabCache(3);
@@ -16898,6 +16859,14 @@ function dfSrc(pid){ var m=String(pid||'').match(/-(\d{4})(\d\d)-/); return m? m
 function dfWk(n){ n=Number(n); return 'W'+(n<10?'0':'')+n; }
 function dfE(s){ return hv2E(s); }
 function dfMs(ms){ ms=Math.max(0,ms||0); var s=Math.floor(ms/1000); return Math.floor(s/60)+':'+hv2Pad(s%60); }
+// 보안 서버 기능: 상점·상쇄 등 학생 기기가 직접 쓰면 안 되는 기록은 서버가 확인하고 기록함
+function secApi(action, body){
+  if (!currentUser) return Promise.reject(new Error('로그인이 필요해요'));
+  return currentUser.getIdToken().then(function(t){
+    return fetch('/api/sec',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},body:JSON.stringify(Object.assign({action:action},body||{}))});
+  }).then(function(r){ return r.json().catch(function(){ return {error:'서버 응답을 읽지 못했어요'}; }).then(function(j){ if(!r.ok||j.error){ var e=new Error(j.error||('오류 '+r.status)); e.data=j; throw e; } return j; }); });
+}
+window.secApi = secApi;
 function dfApi(action, body){
   if (!currentUser) return Promise.reject(new Error('로그인이 필요해요'));
   return currentUser.getIdToken().then(function(t){
