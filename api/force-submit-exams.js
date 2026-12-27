@@ -279,7 +279,7 @@ module.exports = async function handler(req, res) {
   }
 
   var now = Date.now();
-  var scanned = 0, forceSubmittedSubjects = 0, movedToBreak = 0, fullyCompleted = 0, waitingStarted = 0, errors = 0;
+  var scanned = 0, forceSubmittedSubjects = 0, movedToBreak = 0, fullyCompleted = 0, waitingStarted = 0, breaksStarted = 0, errors = 0;
   var subjectNameCache = {};
 
   try {
@@ -310,104 +310,113 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    var inProgressSnap = await db.collection('examSessions')
-      .where('status', '==', 'in_progress')
-      .get();
-
-    for (var i = 0; i < inProgressSnap.docs.length; i++) {
-      var sessDoc = inProgressSnap.docs[i];
-      var sess = sessDoc.data();
-      scanned++;
-      if (!sess.deadlineMs || sess.deadlineMs > now) continue;
-
-      try {
-        var examDoc = await db.collection('exams').doc(sess.examId).get();
-        if (!examDoc.exists) continue;
-        var exam = examDoc.data();
-        var subjIdx = sess.currentSubjectIndex || 0;
-        // 항상 "현재" 시험 설정으로 채점 - 선생님이 배점/정답을 고치면 이미 응시중이던
-        // 학생에게도 그대로 반영되도록 함 (요청사항)
-        var subj = exam.subjects[subjIdx];
-        if (!subj) continue;
-
-        var graded = gradeExamAnswers(resolveSubjForGrading(subj, sess.electiveChoices && sess.electiveChoices[subjIdx]), sess.currentAnswers || {});
-        var subjectResult = {
-          subject: subj.subject,
-          subjectIndex: subjIdx,
-          startedAtMs: sess.deadlineMs - subj.durationMin * 60000,
-          submittedAtMs: now,
-          autoSubmitted: true,
-          forcedByServer: true,
-          score: graded.score,
-          totalScore: graded.totalScore,
-          correctCount: graded.correctCount,
-          wrongNumbers: graded.wrongNumbers,
-          mcAccuracy: graded.mcAccuracy,
-          shortAccuracy: graded.shortAccuracy,
-          answers: graded.details
-        };
-
-        var results = (sess.subjectResults || []).slice();
-        results[subjIdx] = subjectResult;
-
-        var isLastSubject = (subjIdx >= exam.subjects.length - 1);
-
-        if (isLastSubject) {
-          // 읽은 뒤 학생 제출이 먼저 처리됐으면 건너뜀 (중복 채점·중복 상점 방지)
-          var claimedG = await EX.claimSubject(db, sessDoc.ref, subjIdx, subjectResult, { status: 'graded', currentAnswers: {} });
-          if (!claimedG) continue; // 학생 제출이 먼저 처리됨
-          results = claimedG;
-          // "직전 최고점" 조회는 반드시 이번 성적을 저장하기 전에 해야 함 - 순서가 바뀌면
-          // 방금 막 저장한 이번 점수 자신이 최고점 비교 대상에 섞여 들어가서, 진짜 신기록을
-          // 세워도 "자기 자신보다 높지 않다"고 판정되어 상점이 안 나가는 버그가 생김
-          var prevScores = await getPrevSubjectScores(sess.studentUid, exam.gradeType, examSourceLabel(exam.examSource));
-          await writeExamResultToGrades(sess.studentUid, sessDoc.id, sess.examId, exam, results, subjectNameCache, sess.electiveChoices);
-          // 상점은 앱 제출(lib/exam.js)과 똑같은 함수로 — 같은 문서 번호라 어느 쪽이 먼저 줘도 1건만
-          var stuDoc = await db.collection('users').doc(sess.studentUid).get();
-          await EX.examRewards(db, sess.studentUid, exam.branch || (stuDoc.exists && stuDoc.data().branch) || '', sessDoc.id,
-            Object.assign({ id: sess.examId }, exam), results, prevScores, sess.electiveChoices || {}, EX.namesOf(stuDoc.exists ? stuDoc.data() : null));
-          await syncScheduleTodoDone(sess.studentUid, sess.examId, exam, results);
-          fullyCompleted++;
-        } else {
-          var breakMin = subj.breakAfterMin || 0;
-          var claimedB = await EX.claimSubject(db, sessDoc.ref, subjIdx, subjectResult, { status: 'break', currentAnswers: {}, currentSubjectIndex: subjIdx + 1, breakDeadlineMs: now + breakMin * 60000 });
-          if (!claimedB) continue; // 학생 제출이 먼저 처리됨
-          movedToBreak++;
+    // 마감 지난 과목 채점 → 쉬는 시간 끝난 시험은 다음 과목으로 → 다시 채점 … 바뀐 게 없을 때까지 (최대 8번)
+    for (var pass = 0; pass < 8; pass++) {
+      var before = forceSubmittedSubjects + movedToBreak + fullyCompleted + breaksStarted;
+      var inProgressSnap = await db.collection('examSessions')
+        .where('status', '==', 'in_progress')
+        .get();
+  
+      for (var i = 0; i < inProgressSnap.docs.length; i++) {
+        var sessDoc = inProgressSnap.docs[i];
+        var sess = sessDoc.data();
+        scanned++;
+        if (!sess.deadlineMs || sess.deadlineMs > now) continue;
+  
+        try {
+          var examDoc = await db.collection('exams').doc(sess.examId).get();
+          if (!examDoc.exists) continue;
+          var exam = examDoc.data();
+          var subjIdx = sess.currentSubjectIndex || 0;
+          // 항상 "현재" 시험 설정으로 채점 - 선생님이 배점/정답을 고치면 이미 응시중이던
+          // 학생에게도 그대로 반영되도록 함 (요청사항)
+          var subj = exam.subjects[subjIdx];
+          if (!subj) continue;
+  
+          var graded = gradeExamAnswers(resolveSubjForGrading(subj, sess.electiveChoices && sess.electiveChoices[subjIdx]), sess.currentAnswers || {});
+          var subjectResult = {
+            subject: subj.subject,
+            subjectIndex: subjIdx,
+            startedAtMs: sess.deadlineMs - subj.durationMin * 60000,
+            submittedAtMs: now,
+            autoSubmitted: true,
+            forcedByServer: true,
+            score: graded.score,
+            totalScore: graded.totalScore,
+            correctCount: graded.correctCount,
+            wrongNumbers: graded.wrongNumbers,
+            mcAccuracy: graded.mcAccuracy,
+            shortAccuracy: graded.shortAccuracy,
+            answers: graded.details
+          };
+  
+          var results = (sess.subjectResults || []).slice();
+          results[subjIdx] = subjectResult;
+  
+          var isLastSubject = (subjIdx >= exam.subjects.length - 1);
+  
+          if (isLastSubject) {
+            // 읽은 뒤 학생 제출이 먼저 처리됐으면 건너뜀 (중복 채점·중복 상점 방지)
+            var claimedG = await EX.claimSubject(db, sessDoc.ref, subjIdx, subjectResult, { status: 'graded', currentAnswers: {} });
+            if (!claimedG) continue; // 학생 제출이 먼저 처리됨
+            results = claimedG;
+            // "직전 최고점" 조회는 반드시 이번 성적을 저장하기 전에 해야 함 - 순서가 바뀌면
+            // 방금 막 저장한 이번 점수 자신이 최고점 비교 대상에 섞여 들어가서, 진짜 신기록을
+            // 세워도 "자기 자신보다 높지 않다"고 판정되어 상점이 안 나가는 버그가 생김
+            var prevScores = await getPrevSubjectScores(sess.studentUid, exam.gradeType, examSourceLabel(exam.examSource));
+            await writeExamResultToGrades(sess.studentUid, sessDoc.id, sess.examId, exam, results, subjectNameCache, sess.electiveChoices);
+            // 상점은 앱 제출(lib/exam.js)과 똑같은 함수로 — 같은 문서 번호라 어느 쪽이 먼저 줘도 1건만
+            var stuDoc = await db.collection('users').doc(sess.studentUid).get();
+            await EX.examRewards(db, sess.studentUid, exam.branch || (stuDoc.exists && stuDoc.data().branch) || '', sessDoc.id,
+              Object.assign({ id: sess.examId }, exam), results, prevScores, sess.electiveChoices || {}, EX.namesOf(stuDoc.exists ? stuDoc.data() : null));
+            await syncScheduleTodoDone(sess.studentUid, sess.examId, exam, results);
+            fullyCompleted++;
+          } else {
+            var breakMin = subj.breakAfterMin || 0;
+            var claimedB = await EX.claimSubject(db, sessDoc.ref, subjIdx, subjectResult, { status: 'break', currentAnswers: {}, currentSubjectIndex: subjIdx + 1, breakDeadlineMs: Math.min(now, sess.deadlineMs || now) + breakMin * 60000 }); // 쉬는 시간은 그 과목이 끝났어야 할 시각부터
+            if (!claimedB) continue; // 학생 제출이 먼저 처리됨
+            movedToBreak++;
+          }
+          forceSubmittedSubjects++;
+        } catch (e) {
+          console.error('세션 강제제출 실패', sessDoc.id, e);
+          errors++;
         }
-        forceSubmittedSubjects++;
-      } catch (e) {
-        console.error('세션 강제제출 실패', sessDoc.id, e);
-        errors++;
       }
-    }
-
-    var breakSnap = await db.collection('examSessions')
-      .where('status', '==', 'break')
-      .get();
-
-    for (var j = 0; j < breakSnap.docs.length; j++) {
-      var bDoc = breakSnap.docs[j];
-      var bSess = bDoc.data();
-      scanned++;
-      if (!bSess.breakDeadlineMs || bSess.breakDeadlineMs > now) continue;
-      try {
-        var examDoc2 = await db.collection('exams').doc(bSess.examId).get();
-        if (!examDoc2.exists) continue;
-        var exam2 = examDoc2.data();
-        var nextIdx = bSess.currentSubjectIndex || 0;
-        var nextSubj = exam2.subjects[nextIdx];
-        if (!nextSubj) continue;
-        await bDoc.ref.update({
-          status: 'in_progress',
-          startedAtMs: now,
-          deadlineMs: now + nextSubj.durationMin * 60000,
-          currentAnswers: {},
-          listeningPlayed: false
-        });
-      } catch (e) {
-        console.error('쉬는시간 전환 실패', bDoc.id, e);
-        errors++;
+  
+      var breakSnap = await db.collection('examSessions')
+        .where('status', '==', 'break')
+        .get();
+  
+      for (var j = 0; j < breakSnap.docs.length; j++) {
+        var bDoc = breakSnap.docs[j];
+        var bSess = bDoc.data();
+        scanned++;
+        if (!bSess.breakDeadlineMs || bSess.breakDeadlineMs > now) continue;
+        try {
+          var examDoc2 = await db.collection('exams').doc(bSess.examId).get();
+          if (!examDoc2.exists) continue;
+          var exam2 = examDoc2.data();
+          var nextIdx = bSess.currentSubjectIndex || 0;
+          var nextSubj = exam2.subjects[nextIdx];
+          if (!nextSubj) continue;
+          // 다음 과목은 원래 시작했어야 할 시각(쉬는 시간 끝)부터 계산 — 오래전에 그만둔 시험은
+          // 같은 실행 안에서 바로 마감·채점되어, 과목 수만큼 며칠씩 걸리지 않음
+          var nextStart = Math.min(bSess.breakDeadlineMs, now);
+          await bDoc.ref.update({
+            status: 'in_progress',
+            startedAtMs: nextStart,
+            deadlineMs: nextStart + nextSubj.durationMin * 60000,
+            currentAnswers: {},
+            listeningPlayed: false
+          });
+          breaksStarted++;
+        } catch (e) {
+          console.error('쉬는시간 전환 실패', bDoc.id, e);
+          errors++;
+        }
       }
+      if (forceSubmittedSubjects + movedToBreak + fullyCompleted + breaksStarted === before) break;
     }
 
     return res.status(200).json({
