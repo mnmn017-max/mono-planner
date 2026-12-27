@@ -821,7 +821,7 @@ window._updateExamSafetyStudentOptions = function(){
   var examId = examSel.value;
   studentSel.innerHTML = '<option value="">전체 학생 대상</option>';
   if (!examId) return;
-  Promise.all([getDoc(doc(db,'exams',examId)), loadStudentList()]).then(function(results){
+  Promise.all([_examDoc(examId), loadStudentList()]).then(function(results){
     var exam = results[0].data();
     var students = results[1];
     var assignedUids = exam.assignedTo || [];
@@ -847,7 +847,7 @@ window.runExamForceSubmitNow = function(filterExamId, filterUid){
 
   function getExam(examId){
     if (examCache[examId]) return examCache[examId];
-    examCache[examId] = getDoc(doc(db,'exams',examId)).then(function(d){ return d.exists() ? Object.assign({id:examId}, d.data()) : null; });
+    examCache[examId] = _examDoc(examId).then(function(d){ return d.exists() ? Object.assign({id:examId}, d.data()) : null; });
     return examCache[examId];
   }
 
@@ -1103,7 +1103,7 @@ window.openCreateExamModal = function(){
 
 // 이미 만들어진 시험의 설정을 불러와서 같은 화면에서 수정
 window.openEditExamModal = function(examId){
-  getDoc(doc(db,'exams',examId)).then(function(d){
+  _examDoc(examId).then(function(d){
     if (!d.exists()) { alert('시험을 찾을 수 없습니다'); return; }
     var exam = d.data();
 
@@ -1431,6 +1431,24 @@ function _unknownHtml(g){
 // 배점 소수점 허용: 합계는 소수 둘째 자리에서 반올림(부동소수 오차 제거)
 function _r2(x){ return Math.round((+x||0)*100)/100; }
 window._r2=_r2;
+// 시험 문서 읽기 — 선생님은 그대로, 학생은 서버가 정답을 뺀 시험 정보를 보내 줌(학생은 시험 문서를 직접 읽지 못함)
+var _stuExamCache = {};
+function _isStaffMe(){ return !!(currentProfile && (currentProfile.role==='teacher' || currentProfile.role==='master')); }
+function _examSnap(id, v){ return { id:id, exists:function(){ return !!v; }, data:function(){ return v ? JSON.parse(JSON.stringify(v)) : undefined; } }; }
+function _examsForStudent(ids){
+  ids = (ids||[]).filter(function(x,i,a){ return x && a.indexOf(x)===i; });
+  var now = Date.now(), need = ids.filter(function(id){ var c=_stuExamCache[id]; return !c || now-c.t > 120000; });
+  var load = need.length ? secApi('examGet',{examIds:need}).then(function(r){
+    need.forEach(function(id){ _stuExamCache[id] = { v: (r.exams||{})[id] || null, t: Date.now() }; });
+  }) : Promise.resolve();
+  return load.then(function(){ var m={}; ids.forEach(function(id){ m[id] = _stuExamCache[id] ? _stuExamCache[id].v : null; }); return m; });
+}
+window.MP_examsForStudent = _examsForStudent;
+function _examDoc(id){
+  if (_isStaffMe()) return getDoc(doc(db,'exams',id));
+  return _examsForStudent([id]).then(function(m){ return _examSnap(id, m[id]); });
+}
+window.MP_examDoc = _examDoc;
 function computeGradeFromCutoffs(cutoffs, score){
   if (!cutoffs || !cutoffs.length) return '';
   var sorted = cutoffs.slice().sort(function(a,b){ return b.min - a.min; });
@@ -1514,7 +1532,7 @@ window.openEditGradeCutoffModal = function(examId){
   _egcExamId = examId;
   openModal('modal-edit-grade-cutoff');
   document.getElementById('egc-body').innerHTML = '<div style="color:var(--tx3);font-size:13px;">불러오는 중...</div>';
-  getDoc(doc(db,'exams',examId)).then(function(d){
+  _examDoc(examId).then(function(d){
     if (!d.exists()) { document.getElementById('egc-body').innerHTML = '<div style="color:var(--red);font-size:13px;">시험을 찾을 수 없습니다</div>'; return; }
     var exam = d.data();
     _egcSubjects = (exam.subjects||[]).map(function(s){
@@ -2604,7 +2622,7 @@ window.openAssignExamModal = function(examId){
   document.getElementById('assign-exam-list').innerHTML = '<div style="color:var(--tx3);font-size:12px;padding:10px 0;">불러오는 중...</div>';
   document.getElementById('assign-exam-grade-filter').innerHTML = '';
   loadStudentList().then(function(students){
-    getDoc(doc(db,'exams',examId)).then(function(examDoc){
+    _examDoc(examId).then(function(examDoc){
       var assigned = (examDoc.data().assignedTo)||[];
       var listEl = document.getElementById('assign-exam-list');
       listEl.innerHTML = students.map(function(s){
@@ -2655,7 +2673,7 @@ window.confirmAssignExam = function(){
   var checked = Array.from(document.querySelectorAll('#assign-exam-list input[type="checkbox"]:checked'));
   var uids = checked.map(function(c){return c.value;});
 
-  getDoc(doc(db,'exams',examId)).then(function(examDoc){
+  _examDoc(examId).then(function(examDoc){
     var exam = examDoc.data();
     var existing = exam.assignedTo || [];
     var newUids = uids.filter(function(u){ return existing.indexOf(u) === -1; });
@@ -2784,7 +2802,7 @@ window.openExamReflections = function(examId, examTitle){
   Promise.all([
     getDocs(query(collection(db,'examReflections'), where('examId','==',examId))),
     loadStudentList(),
-    getDoc(doc(db,'exams',examId)).catch(function(){ return null; }),
+    _examDoc(examId).catch(function(){ return null; }),
     getDocs(query(collection(db,'examSessions'), where('examId','==',examId))).catch(function(){ return {docs:[]}; })
   ]).then(function(results){
     var reflSnap = results[0], students = results[1];
@@ -2888,7 +2906,7 @@ window.openExamMonitor = function(examId){
   openModal('modal-exam-monitor');
   document.getElementById('exam-monitor-body').innerHTML = '<div style="color:var(--tx3);font-size:12px;padding:10px 0;">불러오는 중...</div>';
   Promise.all([
-    getDoc(doc(db,'exams',examId)),
+    _examDoc(examId),
     getDocs(query(collection(db,'examSessions'), where('examId','==',examId))),
     loadStudentList()
   ]).then(function(results){
@@ -2971,7 +2989,7 @@ function loadExamList(){
       if (catTabsEl0) catTabsEl0.innerHTML = '';
       return;
     }
-    Promise.all(sessions.map(function(s){ return getDoc(doc(db,'exams',s.examId)); })).then(function(examDocs){
+    Promise.all(sessions.map(function(s){ return _examDoc(s.examId); })).then(function(examDocs){
       var rows = sessions.map(function(sess, i){
         var exam = examDocs[i].exists() ? examDocs[i].data() : null;
         return exam ? {sess: sess, exam: exam} : null;
@@ -3098,7 +3116,7 @@ window.startExam = function(sessionId){
   getDoc(doc(db,'examSessions',sessionId)).then(function(sessDoc){
     if (!sessDoc.exists()) { alert('시험 세션을 찾을 수 없습니다'); return; }
     var sess = Object.assign({id:sessDoc.id}, sessDoc.data());
-    getDoc(doc(db,'exams',sess.examId)).then(function(examDoc){
+    _examDoc(sess.examId).then(function(examDoc){
       var exam = Object.assign({id:sess.examId}, examDoc.data());
       var subjIdx = sess.currentSubjectIndex || 0;
       var subj = exam.subjects[subjIdx];
@@ -3184,7 +3202,7 @@ async function _backfillUnknownGrades(){
     var gs=await getDocs(query(collection(db,'grades'), where('examSessionId','==',sd.id))); if(gs.empty) continue;
     var g=gs.docs[0], gd=g.data(), broken=Object.keys(gd.scores||{}).some(function(k){return /^ex\d+$/.test(k);});
     if(!broken&&(!hasUnk||gd.unknownBySubj)) continue;
-    if(!(sess.examId in exams)){ var ed=await getDoc(doc(db,'exams',sess.examId)); exams[sess.examId]=ed.exists()?Object.assign({id:sess.examId},ed.data()):null; }
+    if(!(sess.examId in exams)){ var ed=await _examDoc(sess.examId); exams[sess.examId]=ed.exists()?Object.assign({id:sess.examId},ed.data()):null; }
     var ex=exams[sess.examId]; if(!ex) continue;
     var built=_buildGradesScoresFromResults(ex, sess.subjectResults, sess.electiveChoices||{}, sess.unknownBySubj);
     var upd={}; if(hasUnk&&Object.keys(built.unknownBySubj).length) upd.unknownBySubj=built.unknownBySubj;
@@ -4172,12 +4190,55 @@ function _awardExamRewards(studentUid, exam, results, prevScores, electiveChoice
   });
 }
 
+function _finalizeExamSubmitServer(sessionId, exam, subj, subjIdx, answers, autoSubmitted){
+  var bd = _getBreakDeadline(exam, subjIdx, _nowSynced());
+  var tries = 0;
+  function send(){
+    return secApi('examSubmit',{sessionId:sessionId, subjIdx:subjIdx, autoSubmitted:!!autoSubmitted, answers:answers||{}, breakDeadlineMs:bd}).catch(function(e){
+      // 네트워크가 잠깐 끊긴 경우 몇 번 다시 시도 (이미 제출된 경우는 그대로 진행)
+      if (e && e.data && (e.data.graded || /이미 제출/.test(e.message||''))) return { already:true };
+      if (++tries < 4 && !(e && e.data && e.data.error)) return new Promise(function(r){ setTimeout(r, 1500*tries); }).then(send);
+      throw e;
+    });
+  }
+  send().then(function(r){
+    if (r && r.already) {
+      showScreen('screen-student'); studentTab(1);
+      alert('이미 제출된 시험이에요. 성적탭에서 결과를 확인하세요.');
+      return;
+    }
+    if (!r.isLast) {
+      if (r.breakDeadlineMs > _nowSynced()) _enterBreakScreen(sessionId, exam, subjIdx, r.breakDeadlineMs, r.result.score);
+      else _startNextSubject(sessionId, exam, subjIdx+1);
+      return;
+    }
+    var results = r.results || [];
+    return getDoc(doc(db,'examSessions',sessionId)).then(function(sd){
+      var sess = sd.data() || {};
+      return Promise.resolve().then(function(){ return MP_onExamCompleted(currentUser.uid, exam.id, results, exam); }).catch(function(){}).then(function(){
+        _enterReflectionScreen(sessionId, exam, results, r.totalScore, function(){
+          alert('제출 완료!\n총점: ' + r.totalScore + '점\n\n성적탭(' + (exam.gradeType==='school'?'내신':'모의고사') + ')에 자동으로 저장되었습니다. (주관식은 선생님 검토 후 최종 반영될 수 있습니다)');
+          showScreen('screen-student');
+          studentTab(1);
+          setTimeout(function(){ gradeSubTab(exam.gradeType==='school' ? 1 : 0); }, 50);
+        }, null, null, sess.electiveChoices);
+      });
+    });
+  }).catch(function(e){
+    alert('제출 저장 실패: ' + e.message + '\n인터넷 연결을 확인하고 다시 제출해 주세요.');
+    ExamEngine.submitting = false;
+  });
+}
+
 function _finalizeExamSubmit(sessionId, exam, subj, subjIdx, answers, autoSubmitted){
   if (ExamEngine.submitting) return;
   ExamEngine.submitting = true;
   if (ExamEngine.clockInterval) clearInterval(ExamEngine.clockInterval);
   _releaseExamWakeLock();
   _stopExamListening();
+
+  // 학생: 채점·결과 기록·성적 저장·시험 상점은 서버가 함 (정답은 학생 기기에 없음)
+  if (!_isStaffMe()) { _finalizeExamSubmitServer(sessionId, exam, subj, subjIdx, answers, autoSubmitted); return; }
 
   var graded = gradeExamAnswers(_resolveSubjForGrading(subj, ExamEngine.electiveChoice), answers);
 
@@ -4451,7 +4512,7 @@ window.openReflectionForPastExam = function(sessionId){
       existingBySubject[data.subjectKey || data.subject] = data;
     });
 
-    getDoc(doc(db,'exams',sess.examId)).then(function(examDoc){
+    _examDoc(sess.examId).then(function(examDoc){
       if (!examDoc.exists()) { alert('시험 정보를 찾을 수 없습니다'); return; }
       var exam = Object.assign({id:sess.examId}, examDoc.data());
       var totalScore = _r2(sess.subjectResults.reduce(function(s,r){return s+(r?r.score:0);}, 0));
@@ -4559,7 +4620,7 @@ window.openMergeExamsModal = function(){
   if (ids.length < 2) { alert('묶을 시험을 2개 이상 선택해주세요'); return; }
   window._mergeExamIds = ids;
 
-  Promise.all(ids.map(function(id){ return getDoc(doc(db,'exams',id)); })).then(function(docs){
+  Promise.all(ids.map(function(id){ return _examDoc(id); })).then(function(docs){
     var exams = docs.map(function(d){ return Object.assign({id:d.id}, d.data()); });
     window._mergeExamSources = exams;
     var listHtml = exams.map(function(ex){ return '<div style="font-size:12px;color:var(--tx2);padding:4px 0;">· '+escapeHtml(ex.title)+'</div>'; }).join('');
@@ -4791,7 +4852,7 @@ window.openExamDisplayScreen = function(examId){
   document.getElementById('screen-exam-display').innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--tx3);font-size:16px;background:var(--bg);">불러오는 중...</div>';
 
   Promise.all([
-    getDoc(doc(db,'exams',examId)),
+    _examDoc(examId),
     _syncServerTimeOffset()
   ]).then(function(results){
     var d = results[0];
@@ -5391,7 +5452,7 @@ window._loadLiveExamStatus = function(){
     }
 
     var examIds = Array.from(new Set(sessions.map(function(s){return s.examId;})));
-    Promise.all(examIds.map(function(eid){ return getDoc(doc(db,'exams',eid)); })).then(function(examDocs){
+    Promise.all(examIds.map(function(eid){ return _examDoc(eid); })).then(function(examDocs){
       var examMap = {};
       examDocs.forEach(function(d,i){ examMap[examIds[i]] = d.exists() ? d.data() : null; });
 
@@ -5688,7 +5749,7 @@ window.openExamFullRanking = function(examId, examTitle){
 window.reGradeExamSessions = function(examId, examTitle){
   if (!confirm('"'+examTitle+'" 시험을 새 설정(배점/정답/등급컷)으로 다시 채점하시겠습니까?\n\n이미 채점 완료된 학생들의 성적이 새 설정 기준으로 갱신됩니다.\n(학생이 낸 답 자체는 그대로 유지되고, 채점 결과만 다시 계산됩니다)')) return;
 
-  getDoc(doc(db,'exams',examId)).then(function(examDoc){
+  _examDoc(examId).then(function(examDoc){
     if (!examDoc.exists()) { alert('시험을 찾을 수 없습니다'); return; }
     var exam = Object.assign({id:examId}, examDoc.data());
 
@@ -5968,7 +6029,7 @@ function _syncGradesAfterManualReview(sessionId, results, sess){
     var gDoc = snap.docs[0];
     var gData = gDoc.data();
     var examId = gData.examId;
-    return (examId ? getDoc(doc(db,'exams',examId)) : Promise.resolve(null)).then(function(examDoc){
+    return (examId ? _examDoc(examId) : Promise.resolve(null)).then(function(examDoc){
       var exam = (examDoc && examDoc.exists()) ? Object.assign({id:examId}, examDoc.data()) : null;
       if (!exam) return;
       var built = _buildGradesScoresFromResults(exam, results, (sess && sess.electiveChoices) || {}, sess && sess.unknownBySubj);
@@ -6076,7 +6137,7 @@ window.viewExamResult = function(sessionId){
   getDoc(doc(db,'examSessions',sessionId)).then(function(sessDoc){
     var sess = sessDoc.data();
     sess._sessionId = sessionId;
-    return getDoc(doc(db,'exams',sess.examId)).then(function(examDoc){
+    return _examDoc(sess.examId).then(function(examDoc){
       var exam = examDoc.exists() ? examDoc.data() : { title: '(삭제된 시험)' };
       _renderExamReportCard(sess, exam);
     });
@@ -10655,6 +10716,11 @@ window.loadExamStats=function(encodedName, targetId){
   var examName=decodeURIComponent(encodedName);
   var normalize=function(s){return s.replace(/\s+/g,'').toLowerCase();};
   var normTarget=normalize(examName);
+  // 학생: 다른 학생 성적은 직접 볼 수 없음 → 서버가 이름 없이 점수·오답만 모아 줌
+  if (!_isStaffMe()) {
+    secApi('examStats',{examName:examName}).then(function(r){ runExamStats((r.list||[]).map(function(x){ return { data:function(){ return x; } }; })); }).catch(function(){ runExamStats([]); });
+    return;
+  }
   // 1차: 완전일치, 없으면 전체에서 정규화 비교
   getDocs(query(collection(db,'grades'),where('examName','==',examName))).then(function(snap){
     if(snap.docs.length>0){ runExamStats(snap.docs); }
@@ -14033,7 +14099,7 @@ window.mpStuSaveStart=async function(id,min){
 function mpDismissKey(id){ return 'mp_sch_dismiss_'+id; }
 async function mpExamSecFor(session, examId){
   var dur=null;
-  try{ var ed=await getDoc(doc(db,'exams',examId)); if(ed.exists()&&ed.data().subjects) dur=ed.data().subjects.map(function(x){return x.durationMin;}); }catch(e){}
+  try{ var ed=await _examDoc(examId); if(ed.exists()&&ed.data().subjects) dur=ed.data().subjects.map(function(x){return x.durationMin;}); }catch(e){}
   return MPC.examSecFromResults(session.subjectResults||[],dur);
 }
 window.MP_ensureScheduleTodos=async function(){
@@ -14816,7 +14882,7 @@ async function mpCardEnsureMeta(X){
   X.uids.forEach(function(u){ (X.byUid[u]||[]).forEach(function(g){ if(X.sel.indexOf(g.examName+'|'+g.examDate)>=0) mpExamIdsOf(g).forEach(function(id){ if(id&&!_mpExamMeta[id]) ids[id]=1; }); }); });
   await Promise.all(Object.keys(ids).map(async function(id){
     var m={exam:null,packs:[]};
-    try{ var d=await getDoc(doc(db,'exams',id)); if(d.exists()) m.exam=d.data(); }catch(e){}
+    try{ var d=await _examDoc(id); if(d.exists()) m.exam=d.data(); }catch(e){}
     try{ var ps=await getDocs(query(collection(db,'deungbulPacks'),where('examId','==',id)));
       m.packs=await Promise.all(ps.docs.map(async function(pd){ var us=[]; try{ var u=await getDocs(collection(db,'deungbulPacks',pd.id,'units')); us=u.docs.map(function(x){return x.data();}); }catch(e){} return {meta:pd.data(),units:us}; }));
     }catch(e){}
@@ -14832,7 +14898,7 @@ async function mpCardEnsureMeta(X){
       try{
         var sd=await getDoc(doc(db,'examSessions',sids[i])); if(!sd.exists()) continue; var se=sd.data();
         if(!se.unknownBySubj||!Object.keys(se.unknownBySubj).length||!se.subjectResults) continue;
-        var M=_mpExamMeta[se.examId]; if(!M){ var ed=await getDoc(doc(db,'exams',se.examId)); M=_mpExamMeta[se.examId]={exam:ed.exists()?ed.data():null,packs:[]}; }
+        var M=_mpExamMeta[se.examId]; if(!M){ var ed=await _examDoc(se.examId); M=_mpExamMeta[se.examId]={exam:ed.exists()?ed.data():null,packs:[]}; }
         if(!M.exam) continue;
         var b=_buildGradesScoresFromResults(Object.assign({id:se.examId},M.exam), se.subjectResults, se.electiveChoices||{}, se.unknownBySubj);
         Object.keys(b.unknownBySubj).forEach(function(k){ if(unk[k]===undefined){ unk[k]=b.unknownBySubj[k]; any=true; } });
@@ -15265,7 +15331,7 @@ function egcArr(si,ei){ var s=_egcSubjects[si]; return ei<0?s.gradeCutoffs:s.gra
 window.openEditGradeCutoffModal=function(examId){
   _egcExamId=examId; openModal('modal-edit-grade-cutoff');
   document.getElementById('egc-body').innerHTML='<div style="color:var(--tx3);font-size:13px;">불러오는 중...</div>';
-  getDoc(doc(db,'exams',examId)).then(function(d){
+  _examDoc(examId).then(function(d){
     if(!d.exists()){ document.getElementById('egc-body').innerHTML='<div style="color:var(--red);font-size:13px;">시험을 찾을 수 없습니다</div>'; return; }
     var cp=function(a){ return (a||_defaultGradeCutoffs()).map(function(c){return Object.assign({},c);}); };
     _egcSubjects=(d.data().subjects||[]).map(function(s){
@@ -15855,7 +15921,7 @@ window.mpcRun=async function(){
             var okDel=sn.docs.every(function(d){ return (d.data().status||'not_started')==='not_started'; });
             if(okDel){
               for(var j=0;j<sn.docs.length;j++) await deleteDoc(doc(db,'examSessions',sn.docs[j].id));
-              var ed=await getDoc(doc(db,'exams',s.examId)); if(ed.exists()){ var cur=ed.data().assignedTo||[]; if(cur.indexOf(s.studentUid)>=0){ await updateDoc(doc(db,'exams',s.examId),{assignedTo:cur.filter(function(u){return u!==s.studentUid;})}); unCount++; if(_mpT.examsById[s.examId]) _mpT.examsById[s.examId].assignedTo=cur.filter(function(u){return u!==s.studentUid;}); } }
+              var ed=await _examDoc(s.examId); if(ed.exists()){ var cur=ed.data().assignedTo||[]; if(cur.indexOf(s.studentUid)>=0){ await updateDoc(doc(db,'exams',s.examId),{assignedTo:cur.filter(function(u){return u!==s.studentUid;})}); unCount++; if(_mpT.examsById[s.examId]) _mpT.examsById[s.examId].assignedTo=cur.filter(function(u){return u!==s.studentUid;}); } }
             }
           }
         }

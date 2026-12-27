@@ -772,8 +772,8 @@
   var exCache = {};
   function getExam(id) {
     if (exCache[id] && Date.now() - exCache[id].t < 120000) return Promise.resolve(exCache[id].v);
-    var fb = F();
-    return fb.getDoc(fb.doc(fb.db, 'exams', id)).then(function (d) { var v = d.exists() ? Object.assign({ id: id }, d.data()) : null; exCache[id] = { v: v, t: Date.now() }; return v; }).catch(function () { return null; });
+    // 학생은 시험 문서를 직접 읽지 못함 → 정답을 뺀 시험 정보를 서버에서 받음
+    return window.MP_examDoc(id).then(function (d) { var v = d.exists() ? Object.assign({ id: id }, d.data()) : null; exCache[id] = { v: v, t: Date.now() }; return v; }).catch(function () { return null; });
   }
   function scoreOf(sess) {
     var r = (sess.subjectResults || []).filter(Boolean); if (!r.length) return null;
@@ -790,7 +790,10 @@
       loadCfg()
     ]).then(function (r) {
       var sess = r[0].docs.map(function (d) { var o = d.data(); o.id = d.id; return o; });
-      return Promise.all(sess.map(function (s) { return getExam(s.examId); })).then(function (exs) {
+      // 시험 정보는 한 번에 모아서 받음
+      return (window.MP_examsForStudent ? window.MP_examsForStudent(sess.map(function (s) { return s.examId; })) : Promise.resolve()).catch(function () { }).then(function () {
+        return Promise.all(sess.map(function (s) { return getExam(s.examId); }));
+      }).then(function (exs) {
         var rows = sess.map(function (s, i) { return exs[i] ? { s: s, e: exs[i] } : null; }).filter(function (x) { return x && !x.e.archived; });
         SD = { rows: rows, cfg: r[1] };
         if (shost === el && document.body.contains(el)) renderS();

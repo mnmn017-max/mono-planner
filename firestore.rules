@@ -91,10 +91,16 @@ service cloud.firestore {
       allow update, delete: if isStaff();
     }
     match /grades/{id} {
-      allow read: if isMember(); // 시험별 통계(평균·분포)에 사용
-      allow create: if isStaff() || willOwn('uid');
-      allow update: if isStaff() || (owns('uid') && willOwn('uid'));
-      allow delete: if isStaff() || owns('uid');
+      // 다른 학생 성적은 볼 수 없음 (선생님·본인만)
+      allow read: if isStaff() || owns('uid');
+      // 학생은 본인이 직접 입력하는 성적만 — 앱 시험 결과(자동 채점)·묶음 성적은 서버만 씀
+      allow create: if isStaff() || (willOwn('uid') && isManualGrade(request.resource.data));
+      allow update: if isStaff() || (owns('uid') && willOwn('uid') && isManualGrade(resource.data) && isManualGrade(request.resource.data));
+      allow delete: if isStaff() || (owns('uid') && isManualGrade(resource.data));
+    }
+    function isManualGrade(d) {
+      return !('examSessionId' in d) && !('mergeGroupId' in d)
+        && !('source' in d && d.source is string && (d.source.matches('^exam.*') || d.source == 'merged_group'));
     }
     match /scholars/{month} {
       allow read: if isMember();
@@ -143,7 +149,8 @@ service cloud.firestore {
 
     // ---------- 시험 ----------
     match /exams/{id} {
-      allow read: if isMember();
+      // 시험 문서에는 정답이 있음 → 선생님만. 학생은 서버(/api/sec examGet)가 정답을 뺀 시험 정보를 줌
+      allow read: if isStaff();
       allow write: if isStaff();
     }
     match /examMergeGroups/{id} {
@@ -153,9 +160,16 @@ service cloud.firestore {
     match /examSessions/{id} {
       allow read: if isStaff() || owns('studentUid');
       allow create, delete: if isStaff();
-      // 학생은 본인 응시 기록만 진행(답안 저장·제출). 누구의 어떤 시험인지는 못 바꿈
+      // 학생은 본인 응시 진행만(대기·시작·답안 저장·선택과목·모름 표시). 제출·채점 결과는 서버만 씀
       allow update: if isStaff()
-        || (owns('studentUid') && keeps(['studentUid', 'examId', 'branch', 'forcedByServer']));
+        || (owns('studentUid') && resource.data.status != 'graded'
+            && onlyChanges(['status', 'waitingSince', 'startedAtMs', 'deadlineMs', 'currentAnswers', 'listeningPlayed',
+                            'currentSubjectIndex', 'electiveChoices', 'unknownBySubj'])
+            && (!changed().hasAny(['status']) || request.resource.data.status in ['waiting', 'in_progress'])
+            && (!changed().hasAny(['currentSubjectIndex']) || request.resource.data.currentSubjectIndex == resource.data.currentSubjectIndex)
+            && (!changed().hasAny(['startedAtMs']) || (request.resource.data.startedAtMs is number
+                 && request.resource.data.startedAtMs > request.time.toMillis() - 180000
+                 && request.resource.data.startedAtMs < request.time.toMillis() + 180000)));
     }
     match /examSchedules/{id} {
       allow read: if isStaff() || owns('studentUid');
@@ -201,24 +215,22 @@ service cloud.firestore {
     }
 
     // ---------- 등불 ----------
+    // 등불 팩에는 정답표·쌍둥이 정답이 있음 → 선생님만. 학생은 서버(/api/sec dbPack)로
     match /deungbulPacks/{examId} {
-      allow read: if isMember();
+      allow read: if isStaff();
       allow write: if isStaff();
       match /units/{unitId} {
-        allow read: if isMember();
+        allow read: if isStaff();
         allow write: if isStaff();
       }
     }
     match /reviewSheets/{sid} {
       allow read: if isStaff() || resource == null || owns('uid');
-      // 학생: 채점 직후 '발행 대기' 상태로만 만들 수 있음 (스스로 발행 불가)
-      allow create: if isStaff() || (willOwn('uid') && request.resource.data.status in ['pending', 'clear']);
+      // 복습지는 선생님이 만들고 발행함. 학생은 답 임시 저장만, 제출·채점은 서버(/api/sec dbSubmit)
+      allow create: if isStaff();
       allow update: if isStaff()
-        || (owns('uid') && willOwn('uid')
-            && keeps(['issuedAtMs', 'dueAtMs', 'issuedBy', 'printedAtMs', 'studentName', 'sessionId', 'examId'])
-            && (request.resource.data.status == resource.data.status
-                || (resource.data.status in ['pending', 'clear'] && request.resource.data.status in ['pending', 'clear'])
-                || (request.resource.data.status == 'submitted' && resource.data.status in ['assigned', 'submitted'])));
+        || (owns('uid') && onlyChanges(['reviewAnswers'])
+            && (resource.data.status == 'assigned' || (resource.data.status == 'submitted' && resource.data.needsResubmit == true)));
       allow delete: if isStaff();
     }
 

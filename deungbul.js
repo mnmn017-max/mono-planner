@@ -78,6 +78,7 @@
   }
   function secShort(sec) { return !sec || sec === '공통' ? '' : abbr(sec) + ' '; }
   function now() { return window.MP_nowSynced ? window.MP_nowSynced() : Date.now(); }
+  function isStudent() { var c = window.MP_DB_CTX && window.MP_DB_CTX(); return !!(c && c.profile && c.profile.role === 'student'); }
   function key(sec, no) { return sec + ':' + no; }
   function sectionOf(no, elective, commonMax) { return no <= (commonMax == null ? 34 : commonMax) ? '공통' : elective; }
   function fmtDT(ms) {
@@ -762,6 +763,8 @@
       st.sh = sd.data(); st.ans = JSON.parse(JSON.stringify(st.sh.reviewAnswers || {}));
       var ph = document.querySelector('#db-omr .db-ph h3');
       if (ph) ph.innerHTML = '등불 복습 OMR<small>' + esc(st.sh.examTitle) + ' · 마감 ' + fmtDT(st.sh.dueAtMs) + '</small>';
+      // 학생은 등불 팩을 직접 읽지 못함 → 쌍둥이 정답을 뺀 팩을 서버에서 받음
+      if (isStudent()) return window.secApi('dbPack', { sheetId: sheetId });
       return loadPack(st.sh.packId || st.sh.examId, true);
     }).then(function (pack) {
       if (!pack) throw new Error('등불 데이터가 아직 연결되지 않았습니다');
@@ -856,7 +859,11 @@
       if (late && !resubmit && !confirm('기한(' + fmtDT(sh.dueAtMs) + ')이 지났습니다. 「지연 제출」로 표시됩니다. 제출할까요?')) return;
       var upd = { reviewAnswers: st.ans, status: 'submitted', late: late, twinCorrect: ok, twinTotal: nTw, needsResubmit: false };
       if (resubmit) upd.resubmittedAtMs = t; else upd.submittedAtMs = t;
-      F.updateDoc(F.doc(F.db, 'reviewSheets', sheetId), upd).then(function () {
+      // 학생: 쌍둥이 채점·제출 기록은 서버가 함 (제출 뒤 정답이 담긴 팩을 다시 받음)
+      var save = isStudent()
+        ? window.secApi('dbSubmit', { sheetId: sheetId, ans: st.ans }).then(function (r) { upd = r.upd; return window.secApi('dbPack', { sheetId: sheetId }); }).then(function (pk) { st.idx = itemIndex(pk.units); st.ans = upd.reviewAnswers; })
+        : F.updateDoc(F.doc(F.db, 'reviewSheets', sheetId), upd);
+      save.then(function () {
         Object.assign(st.sh, upd); render();
         if (window.DB_renderStudentReviews) window.DB_renderStudentReviews();
       }).catch(function (e) { alert('제출 실패: ' + e.message); });
