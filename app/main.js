@@ -909,7 +909,7 @@ window.runExamForceSubmitNow = function(filterExamId, filterUid){
                 .then(function(){ return _getPrevSubjectScores(sess.studentUid, exam.gradeType, examSourceLabel(exam.examSource)); })
                 .then(function(prevScores){
                   return _writeExamResultToGrades(sess.studentUid, s.id, exam, results, sess.electiveChoices, sess.unknownBySubj).then(function(){
-                    _awardExamRewards(sess.studentUid, exam, results, prevScores, sess.electiveChoices);
+                    _awardExamRewards(sess.studentUid, exam, results, prevScores, sess.electiveChoices, s.id);
                   });
                 })
                 .then(function(){ return MP_onExamCompleted(sess.studentUid, exam.id, results, exam); })
@@ -4156,27 +4156,32 @@ function _awardGradeLevelRewardGo(studentUid, branch, subjectLabel, gradeValue, 
   var pts = gradeValue === '1' ? 10 : gradeValue === '2' ? 5 : 0;
   if (!pts) return;
   var reason = subjectLabel+' '+gradeValue+'등급 달성 ('+examName+') (자동)';
-  getDocs(query(collection(db,'points'), where('studentUid','==',studentUid), where('reason','==',reason))).then(function(snap){
-    if (!snap.empty) return; // 이미 지급됨 - 중복 방지
-    addDoc(collection(db,'points'), {
-      branch: branch, studentUid: studentUid, type:'plus', reason: reason, points: pts,
-      givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
-    }).catch(function(){});
-  }).catch(function(){});
+  _addPointOnce({
+    branch: branch, studentUid: studentUid, type:'plus', reason: reason, points: pts,
+    givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
+  });
 }
 
-function _awardExamRewards(studentUid, exam, results, prevScores, electiveChoices){
-  _gradUids().then(function(g){ if (!g[studentUid]) _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoices); });
+function _awardExamRewards(studentUid, exam, results, prevScores, electiveChoices, sessionId){
+  _gradUids().then(function(g){ if (!g[studentUid]) _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoices, sessionId); });
 }
 // 같은 학생·같은 사유의 상점이 이미 있으면 다시 주지 않음 — 예전 '성적 누락 복구'를 여러 번 누르면
 // 같은 시험 상점이 여러 번 나가던 오류(2026-09-04 일괄 복구 때 227건 중복) 방지
+// 자동 상점 문서 번호 = "학생 + 사유" (서버 lib/pointid.js 와 같은 계산식) — 서버와 선생님 기기가 동시에 줘도 1건만
+function _pointRid(uid, reason){
+  return crypto.subtle.digest('SHA-1', new TextEncoder().encode(String(reason))).then(function(buf){
+    var hex = Array.from(new Uint8Array(buf)).map(function(b){ return ('0'+b.toString(16)).slice(-2); }).join('');
+    return 'auto_'+uid+'_r_'+hex.slice(0,24);
+  });
+}
+window._pointRid = _pointRid;
 function _addPointOnce(data){
   return getDocs(query(collection(db,'points'), where('studentUid','==',data.studentUid), where('reason','==',data.reason))).then(function(snap){
     if (!snap.empty) return false;
-    return addDoc(collection(db,'points'), data).then(function(){ return true; });
+    return _pointRid(data.studentUid, data.reason).then(function(id){ return setDoc(doc(db,'points',id), data); }).then(function(){ return true; });
   }).catch(function(){ return false; });
 }
-function _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoices){
+function _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoices, sessionId){
   var branch = getBranch();
   var examDateStr = _examTodayDateStr();
 
@@ -4299,7 +4304,7 @@ function _finalizeExamSubmit(sessionId, exam, subj, subjIdx, answers, autoSubmit
         var studentUid = sess.studentUid || currentUser.uid;
         return _getPrevSubjectScores(studentUid, exam.gradeType, examSourceLabel(exam.examSource)).then(function(prevScores){
           return _writeExamResultToGrades(studentUid, sessionId, exam, results, sess.electiveChoices, sess.unknownBySubj).then(function(){
-            _awardExamRewards(studentUid, exam, results, prevScores, sess.electiveChoices);
+            _awardExamRewards(studentUid, exam, results, prevScores, sess.electiveChoices, sessionId);
           });
         }).then(function(){
           // 일정표 연동: 오늘 투두를 자동 완료하고 시험 시간을 기록 (실패해도 제출은 영향 없음)
@@ -5403,7 +5408,7 @@ window._recoverMissingGrade = function(idx, btnEl){
   console.log('[성적복구] 시작 - 학생:', m.studentName, '시험:', m.exam.title, '세션ID:', m.session._id);
   _getPrevSubjectScores(m.session.studentUid, m.exam.gradeType, examSourceLabel(m.exam.examSource)).then(function(prevScores){
     return _writeExamResultToGrades(m.session.studentUid, m.session._id, m.exam, results, m.session.electiveChoices, m.session.unknownBySubj).then(function(docRef){
-      _awardExamRewards(m.session.studentUid, m.exam, results, prevScores, m.session.electiveChoices);
+      _awardExamRewards(m.session.studentUid, m.exam, results, prevScores, m.session.electiveChoices, m.session._id);
       return docRef;
     });
   }).then(function(){
@@ -5433,7 +5438,7 @@ window._recoverAllMissingGrades = function(){
       var results = m.session.subjectResults || [];
       return _getPrevSubjectScores(m.session.studentUid, m.exam.gradeType, examSourceLabel(m.exam.examSource)).then(function(prevScores){
         return _writeExamResultToGrades(m.session.studentUid, m.session._id, m.exam, results, m.session.electiveChoices, m.session.unknownBySubj).then(function(docRef){
-          _awardExamRewards(m.session.studentUid, m.exam, results, prevScores, m.session.electiveChoices);
+          _awardExamRewards(m.session.studentUid, m.exam, results, prevScores, m.session.electiveChoices, m.session._id);
           // 개별 복구와 마찬가지로, 원본이든 합쳐진 형태든 실제로 커버되고 있는지 재확인함
           return _isSessionCoveredByGrades(m.exam.id, m.session._id).then(function(covered){
             if (!covered) throw new Error('저장 확인 실패');
@@ -10566,13 +10571,10 @@ window.runMonthlyTop5RewardNow = function(){
       top5.forEach(function(uid){
         chain = chain.then(function(){
           var reason = monthStr+' 순공시간 TOP5 월간 시상 (자동)';
-          return getDocs(query(collection(db,'points'), where('studentUid','==',uid), where('reason','==',reason))).then(function(dup){
-            if (!dup.empty) { alreadyAwarded++; return; }
-            return addDoc(collection(db,'points'), {
-              branch: branch, studentUid: uid, type:'plus', reason: reason, points: 30,
-              givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
-            }).then(function(){ awarded++; });
-          });
+          return _addPointOnce({
+            branch: branch, studentUid: uid, type:'plus', reason: reason, points: 30,
+            givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
+          }).then(function(ok){ if (ok) awarded++; else alreadyAwarded++; });
         });
       });
     });
@@ -11754,12 +11756,15 @@ window._updateRewardSelectedCount = function(){
   if (el) el.textContent = '선택된 학생: '+count+'명';
 };
 
+var _givePointsBusy=false;
 window.givePoints=function(){
+  if(_givePointsBusy) return; // 두 번 눌러도 한 번만 부여
   var uids = Array.from(document.querySelectorAll('.reward-student-cb:checked')).map(function(cb){return cb.value;});
   var type=document.getElementById('reward-type-select').value;
   var reason=document.getElementById('reward-reason-input').value.trim();
   var points=parseInt(document.getElementById('reward-points-input').value);
   if(!uids.length||!reason||!points){alert('학생을 1명 이상 선택하고, 사유/점수를 모두 입력해주세요.');return;}
+  _givePointsBusy=true;
   _gradUids().then(function(g){
   var skip = uids.filter(function(u){ return g[u]; }); uids = uids.filter(function(u){ return !g[u]; });
   if (!uids.length) { alert('졸업생에게는 상벌점을 줄 수 없어요.'); return; }
@@ -11770,7 +11775,7 @@ window.givePoints=function(){
     alert(uids.length+'명에게 상벌점이 부여되었습니다!');
     renderTeacher(3);
   });
-  }).catch(function(e){ alert('부여 실패: ' + e.message); });
+  }).catch(function(e){ alert('부여 실패: ' + e.message); }).then(function(){ _givePointsBusy=false; });
 };
 
 window.togglePlannerDetail=function(elId,studentUid){

@@ -4,6 +4,7 @@
 // 학생에게는 다시 주지 않습니다 (points 컬렉션에서 동일 사유 존재 여부로 판단).
 
 const admin = require('firebase-admin');
+const pointRid = require('../lib/pointid.js');
 
 function parseServiceAccountJson(raw) {
   // FIREBASE_SERVICE_ACCOUNT는 base64로 인코딩되어 저장된 경우가 많다 (줄바꿈/따옴표 이스케이프 문제 회피용).
@@ -147,11 +148,17 @@ module.exports = async function handler(req, res) {
           .get();
         if (!dup.empty) { alreadyAwarded++; continue; }
 
-        await db.collection('points').add({
-          branch, studentUid: uid, type: 'plus', reason, points: 30,
-          givenBy: 'system', givenByName: '자동지급',
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        });
+        // 문서 번호 고정 → 자동 실행과 마스터 수동 실행이 겹쳐도 1건만
+        try {
+          await db.collection('points').doc(pointRid(uid, reason)).create({
+            branch, studentUid: uid, type: 'plus', reason, points: 30,
+            givenBy: 'system', givenByName: '자동지급',
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch (e) {
+          if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) { alreadyAwarded++; continue; }
+          throw e;
+        }
         awarded++;
         detail.push({ branch, uid, name: studentByUid[uid].name, seconds: map[uid] });
       }

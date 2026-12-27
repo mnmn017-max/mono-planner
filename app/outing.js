@@ -822,7 +822,8 @@
     if (act === 'none') { f.setDoc(ref, Object.assign(base, { lateDecision: { action: 'none', by: p.name || '', at: Date.now() } }), { merge: true }).then(function () { toast('넘어갔어요'); }, fail); return; }
     if (act === 'penok') {
       var pts = Math.max(1, Math.min(20, parseInt(card.querySelector('.pen input[type=number]').value, 10) || 0)), why = card.querySelector('[data-pr]').value.trim() || '외출 복귀 지각';
-      f.addDoc(f.collection(f.db, 'points'), { branch: o.r.branch || me().branch, studentUid: o.r.studentUid, type: 'minus', reason: why, points: pts, givenBy: me().uid, givenByName: p.name || '', createdAt: f.serverTimestamp(), outingId: outKey(reqId, today()) })
+      // 외출 1건당 지각 벌점은 1건 — 두 번 누르거나 선생님 두 분이 동시에 처리해도 중복되지 않게 문서 번호 고정
+      f.setDoc(f.doc(f.db, 'points', 'late_' + outKey(reqId, today())), { branch: o.r.branch || me().branch, studentUid: o.r.studentUid, type: 'minus', reason: why, points: pts, givenBy: me().uid, givenByName: p.name || '', createdAt: f.serverTimestamp(), outingId: outKey(reqId, today()) })
         .then(function () { return f.setDoc(ref, Object.assign(base, { lateDecision: { action: 'penalty', points: pts, by: p.name || '', at: Date.now() } }), { merge: true }); })
         .then(function () { push([o.r.studentUid], '벌점 ' + pts + '점', why); toast('벌점 ' + pts + '점을 줬어요'); }, fail);
     }
