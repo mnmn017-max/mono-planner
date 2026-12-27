@@ -78,7 +78,7 @@ async function parentData(body, res) {
     const childSnaps = await Promise.all(kids.map(id => db.collection("users").doc(id).get()));
     const children = childSnaps.filter(d => d.exists).map(d => {
       const u = d.data();
-      return { uid: d.id, name: u.name || "", school: u.school || "", grade: u.grade || "", branch: u.branch || "" };
+      return { uid: d.id, name: u.name || "", school: u.school || "", grade: u.grade || "", branch: u.branch || "", graduated: u.graduated === true };
     });
     const want = String(body.childUid || "");
     const child = children.find(c => c.uid === want) || children[0];
@@ -114,7 +114,8 @@ async function parentData(body, res) {
       .filter(x => x.parentVisible !== false)
       .map(x => ({ id: x.id, teacherName: x.teacherName || "", content: x.content || "", createdAt: ms(x.createdAt) }))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 40);
-    const points = ptS.docs.map(d => d.data())
+    // 졸업생은 상벌점 없음 — 학부모 화면에도 보여 주지 않음
+    const points = child.graduated ? [] : ptS.docs.map(d => d.data())
       .map(x => ({ type: x.type, reason: x.reason || "", points: Number(x.points) || 0, by: x.givenByName || "", createdAt: ms(x.createdAt) }))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     const grades = grS.docs.map(d => d.data())

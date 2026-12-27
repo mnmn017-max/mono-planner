@@ -4136,7 +4136,19 @@ var GRADE_REWARD_START_DATE = '2026-08-22';
 
 // 등급 기반 상점 (1등급 +10 / 2등급 +5) - 어디서 호출되든(자동채점/수동검토/수동입력) 동일하게 동작,
 // 이미 지급된 적 있으면 중복 지급하지 않음(재저장/재수정에도 안전)
+// 졸업생 uid 목록 (선생님 기기) — 졸업생은 상벌점을 새로 받지 않고, 남은 점수는 0점으로 보임 (기록은 그대로 보관)
+var _gradUidCache = null, _gradUidAt = 0;
+function _gradUids(){
+  if (_gradUidCache && Date.now() - _gradUidAt < 120000) return Promise.resolve(_gradUidCache);
+  return getDocs(query(collection(db,'users'), where('graduated','==',true))).then(function(snap){
+    _gradUidCache = {}; snap.docs.forEach(function(d){ _gradUidCache[d.id] = true; }); _gradUidAt = Date.now(); return _gradUidCache;
+  }).catch(function(){ return _gradUidCache || {}; });
+}
+window._gradUids = _gradUids;
 function _awardGradeLevelReward(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr){
+  _gradUids().then(function(g){ if (!g[studentUid]) _awardGradeLevelRewardGo(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr); });
+}
+function _awardGradeLevelRewardGo(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr){
   // 학생 기기에서는 상점을 만들지 않음 — 앱 시험 결과의 등급 상점은 서버가 채점하면서 지급하고,
   // 학생이 직접 입력한 성적은 선생님이 확인·수정할 때(선생님 기기) 지급됨
   if (!currentProfile || (currentProfile.role !== 'teacher' && currentProfile.role !== 'master')) return;
@@ -4154,6 +4166,9 @@ function _awardGradeLevelReward(studentUid, branch, subjectLabel, gradeValue, ex
 }
 
 function _awardExamRewards(studentUid, exam, results, prevScores, electiveChoices){
+  _gradUids().then(function(g){ if (!g[studentUid]) _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoices); });
+}
+function _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoices){
   var branch = getBranch();
   var examDateStr = _examTodayDateStr();
 
@@ -9792,6 +9807,7 @@ function loadRewardData(){
   // 점수 합산
   getDocs(query(collection(db,'points'),where('studentUid','==',currentUser.uid))).then(function(snap){
     var plus=0,minus=0,offset=0;
+    if (currentProfile && currentProfile.graduated===true) snap={docs:[]}; // 졸업생은 남은 상벌점 0점
     snap.docs.forEach(function(d){var p=d.data();if(p.type==='plus')plus+=parseInt(p.points)||0;else if(p.type==='minus')minus+=parseInt(p.points)||0;else if(p.type==='offset')offset+=parseInt(p.points)||0;});
     plus = Math.max(0, plus - offset); minus = Math.max(0, minus - offset);
     var el=document.getElementById('points-summary');if(!el)return;
@@ -9808,6 +9824,7 @@ function loadRewardData(){
   // 히스토리
   getDocs(query(collection(db,'points'),where('studentUid','==',currentUser.uid))).then(function(snap){
     var el=document.getElementById('points-history');if(!el)return;
+    if(currentProfile && currentProfile.graduated===true){el.innerHTML='<div style="color:var(--tx3);font-size:13px;line-height:1.6">졸업 후에는 상벌점을 쓰지 않아요.<br>이전 기록은 학원에 보관되어 있어요.</div>';return;}
     if(snap.empty){el.innerHTML='<div style="color:var(--tx3);font-size:13px">내역이 없습니다</div>';return;}
     var items=snap.docs.map(function(d){return Object.assign({id:d.id},d.data());});
     items.sort(function(a,b){var at=a.createdAt?a.createdAt.toMillis():0;var bt=b.createdAt?b.createdAt.toMillis():0;return bt-at;});
@@ -11320,9 +11337,10 @@ window.openTeacherGradeModal=function(){var uid=document.getElementById('t-grade
 
 function buildTRewards(){
   return loadStudentList().then(function(students){
-    return Promise.all([getDocs(query(collection(db,'rules'),where('branch','==',getBranch()),limit(1))),getDocs(query(collection(db,'points'),orderBy('createdAt','desc'),limit(200)))]).then(function(results){
-      var myBranch=getBranch();
-      results[1]={docs:results[1].docs.filter(function(d){var b=d.data().branch;return !b||b===myBranch;})};
+    return Promise.all([getDocs(query(collection(db,'rules'),where('branch','==',getBranch()),limit(1))),getDocs(query(collection(db,'points'),orderBy('createdAt','desc'),limit(200))),_gradUids()]).then(function(results){
+      var myBranch=getBranch(), gradU=results[2]||{};
+      // 졸업생 기록은 보관만 하고 상벌점 탭에는 보이지 않음
+      results[1]={docs:results[1].docs.filter(function(d){var x=d.data(),b=x.branch;return (!b||b===myBranch)&&!gradU[x.studentUid];})};
       var rulesSnap=results[0],pointsSnap=results[1];
       var rules=rulesSnap.docs[0]?rulesSnap.docs[0].data().content:defaultRules;
       var points=pointsSnap.docs.map(function(d){return Object.assign({id:d.id},d.data());});
@@ -11569,7 +11587,9 @@ window.openStudentPointHistoryModal = function(uid, name){
   filterStudentPointHistory('all', true);
   openModal('modal-student-point-history');
 
-  getDocs(query(collection(db,'points'), where('studentUid','==',uid))).then(function(snap){
+  window._sphIsGrad = false;
+  Promise.all([getDocs(query(collection(db,'points'), where('studentUid','==',uid))), _gradUids()]).then(function(rs){
+    var snap = rs[0]; window._sphIsGrad = !!(rs[1]||{})[uid];
     _studentPointHistoryAll = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); })
       .sort(function(a,b){
         var at=a.createdAt?a.createdAt.toMillis():0, bt=b.createdAt?b.createdAt.toMillis():0;
@@ -11581,8 +11601,10 @@ window.openStudentPointHistoryModal = function(uid, name){
       else if (p.type==='minus') minus+=parseInt(p.points)||0;
       else if (p.type==='offset') offset+=parseInt(p.points)||0;
     });
+    if (window._sphIsGrad) { plus=0; minus=0; offset=0; } // 졸업생: 기록은 보관, 남은 점수는 0점
     document.getElementById('student-point-history-summary').innerHTML =
-      '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 상점</span><span style="font-weight:700;color:var(--burg);">'+Math.max(0,plus-offset)+'점</span></div>'
+      (window._sphIsGrad ? '<div style="font-size:11px;color:#2F4B6E;background:#E8EEF6;border-radius:6px;padding:5px 8px;margin-bottom:6px;">🎓 졸업생 — 아래는 보관된 기록이고, 남은 상벌점은 0점이에요.</div>' : '')
+      + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 상점</span><span style="font-weight:700;color:var(--burg);">'+Math.max(0,plus-offset)+'점</span></div>'
       + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 벌점</span><span style="font-weight:700;color:var(--red);">'+Math.max(0,minus-offset)+'점</span></div>'
       + '<div style="display:flex;justify-content:space-between;padding-top:6px;border-top:1px solid var(--border2);"><span style="color:var(--tx3);">총 기록 건수</span><span style="font-weight:700;color:var(--tx1);">'+_studentPointHistoryAll.length+'건</span></div>';
     filterStudentPointHistory('all', true);
@@ -11633,8 +11655,10 @@ window.deleteStudentPointHistoryItem = function(id){
       else if (p.type==='minus') minus+=parseInt(p.points)||0;
       else if (p.type==='offset') offset+=parseInt(p.points)||0;
     });
+    if (window._sphIsGrad) { plus=0; minus=0; offset=0; } // 졸업생: 기록은 보관, 남은 점수는 0점
     document.getElementById('student-point-history-summary').innerHTML =
-      '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 상점</span><span style="font-weight:700;color:var(--burg);">'+Math.max(0,plus-offset)+'점</span></div>'
+      (window._sphIsGrad ? '<div style="font-size:11px;color:#2F4B6E;background:#E8EEF6;border-radius:6px;padding:5px 8px;margin-bottom:6px;">🎓 졸업생 — 아래는 보관된 기록이고, 남은 상벌점은 0점이에요.</div>' : '')
+      + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 상점</span><span style="font-weight:700;color:var(--burg);">'+Math.max(0,plus-offset)+'점</span></div>'
       + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 벌점</span><span style="font-weight:700;color:var(--red);">'+Math.max(0,minus-offset)+'점</span></div>'
       + '<div style="display:flex;justify-content:space-between;padding-top:6px;border-top:1px solid var(--border2);"><span style="color:var(--tx3);">총 기록 건수</span><span style="font-weight:700;color:var(--tx1);">'+_studentPointHistoryAll.length+'건</span></div>';
     filterStudentPointHistory(_studentPointHistoryFilter, true);
@@ -11726,11 +11750,16 @@ window.givePoints=function(){
   var reason=document.getElementById('reward-reason-input').value.trim();
   var points=parseInt(document.getElementById('reward-points-input').value);
   if(!uids.length||!reason||!points){alert('학생을 1명 이상 선택하고, 사유/점수를 모두 입력해주세요.');return;}
-  Promise.all(uids.map(function(uid){
+  _gradUids().then(function(g){
+  var skip = uids.filter(function(u){ return g[u]; }); uids = uids.filter(function(u){ return !g[u]; });
+  if (!uids.length) { alert('졸업생에게는 상벌점을 줄 수 없어요.'); return; }
+  if (skip.length) alert('졸업생 '+skip.length+'명은 빼고 부여합니다.');
+  return Promise.all(uids.map(function(uid){
     return addDoc(collection(db,'points'),{branch:getBranch(),studentUid:uid,type:type,reason:reason,points:points,givenBy:currentUser.uid,givenByName:currentProfile.name,createdAt:serverTimestamp()});
   })).then(function(){
     alert(uids.length+'명에게 상벌점이 부여되었습니다!');
     renderTeacher(3);
+  });
   }).catch(function(e){ alert('부여 실패: ' + e.message); });
 };
 

@@ -181,6 +181,7 @@ async function awardGradeLevelReward(studentUid, branch, subjectLabel, gradeValu
 }
 
 async function awardExamRewards(studentUid, branch, exam, results, prevScores, subjectNameCache) {
+  try { var su = await db.collection('users').doc(studentUid).get(); if (su.exists && su.data().graduated === true) return; } catch (e) {} // 졸업생은 상점 없음
   var todayStr = examTodayDateStr();
 
   await db.collection('points').add({
