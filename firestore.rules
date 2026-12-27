@@ -35,8 +35,9 @@ service cloud.firestore {
 
     // ---------- 계정 ----------
     match /users/{userId} {
-      // 랭킹·채팅 상대 목록 등에서 학생도 다른 사람 이름을 봄 → 로그인한 회원만 읽기
-      allow read: if isMember() || (signedIn() && userId == uid());
+      // 랭킹·채팅 상대 목록 등에서 학생도 다른 사람 이름을 봄 → 회원은 학생·선생님 계정만 읽기
+      // (학부모 계정 문서 — 자녀 연결 정보 — 는 선생님·본인만)
+      allow read: if isStaff() || (signedIn() && userId == uid()) || (isMember() && resource.data.role != 'parent');
       // 계정 생성은 선생님 이상. 선생님은 마스터 계정을 만들 수 없음
       allow create: if isStaff() && request.resource.data.role in ['student', 'teacher', 'parent'];
       // 선생님: 다른 계정 정보 수정 가능하지만 role(권한)은 못 바꿈
@@ -52,7 +53,8 @@ service cloud.firestore {
 
     // ---------- 플래너·할 일 ----------
     match /todos/{id} {
-      allow read: if isMember(); // 월간 랭킹 계산에 전체 공부 기록 사용
+      // 다른 학생 공부 기록은 선생님만. 랭킹·TOP5는 서버(/api/sec)가 집계해서 줌
+      allow read: if isStaff() || owns('uid') || (signedIn() && resource == null);
       allow create: if isStaff() || willOwn('uid');
       allow update: if isStaff() || (owns('uid') && willOwn('uid'));
       allow delete: if isStaff() || owns('uid');

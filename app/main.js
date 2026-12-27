@@ -8000,12 +8000,25 @@ function loadStudyRankings(containerId, monthOverride) {
   var startDate = month + '-01';
   var endDate = month + '-' + String(lastDay).padStart(2,'0');
 
-  Promise.all([
+  // 학생: 다른 학생 공부 기록은 직접 볼 수 없음 → 서버가 TOP5만 집계해 줌 (아래 화면 코드는 그대로 씀)
+  var _rankP = _isStaffMe() ? Promise.all([
     // 이번달 todos 전체 조회 (studyTime 필드 JS에서 필터)
     getDocs(query(collection(db,'todos'), where('date','>=',startDate), where('date','<=',endDate))),
     getDocs(query(collection(db,'users'), where('role','==','student'))),
     getDoc(doc(db,'scholars',month))
-  ]).then(function(results) {
+  ]) : Promise.all([secApi('ranking',{month:month}), getDoc(doc(db,'scholars',month))]).then(function(rr){
+    var r = rr[0] || {}, top = r.top || [], myB = getBranch();
+    var pad = function(n){ return String(n).padStart(2,'0'); };
+    var hms = function(s){ return Math.floor(s/3600)+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60); };
+    var people = top.slice();
+    if (r.scholar && !people.some(function(t){ return t.uid===r.scholar.uid; })) people.push({uid:r.scholar.uid, name:r.scholar.name, secs:0});
+    return [
+      { docs: top.map(function(t){ return { data:function(){ return { uid:t.uid, studyTime:hms(t.secs) }; } }; }) },
+      { docs: people.map(function(t){ return { id:t.uid, data:function(){ return { name:t.name, branch:myB }; } }; }) },
+      rr[1]
+    ];
+  });
+  _rankP.then(function(results) {
     var todoSnap = results[0];
     var studentSnap = results[1];
     var scholarDoc = results[2];
@@ -11895,9 +11908,12 @@ var _avatarCache = {};
 var _avatarCacheTime = 0;
 function loadAvatarCache(){
   if (Date.now() - _avatarCacheTime < 300000 && Object.keys(_avatarCache).length) return Promise.resolve(_avatarCache);
-  return getDocs(query(collection(db,'users'), where('branch','==',getBranch()))).then(function(snap){
+  // 학생은 학부모 계정 문서를 읽을 수 없어서 학생·선생님 계정만 조회
+  var _avq = _isStaffMe() ? query(collection(db,'users'), where('branch','==',getBranch())) : query(collection(db,'users'), where('role','in',['student','teacher','master']));
+  return getDocs(_avq).then(function(snap){
     _avatarCache = {};
-    snap.docs.forEach(function(d){ _avatarCache[d.id] = d.data().avatar || null; });
+    var _myB = getBranch();
+    snap.docs.forEach(function(d){ var x=d.data(); if (x.branch && x.branch!==_myB) return; _avatarCache[d.id] = x.avatar || null; });
     _avatarCacheTime = Date.now();
     return _avatarCache;
   }).catch(function(){ return _avatarCache; });
