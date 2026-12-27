@@ -9396,7 +9396,8 @@ function _refreshAllAvatars() {
 async function _autoMigrateLegacyChats() {
   var stats = {rooms: 0, migrated: 0};
   try {
-    var usersSnap = await getDocs(collection(db, 'users'));
+    // 학생은 학부모 계정을 읽을 수 없어서(보안 규칙) 학생·선생님 계정만 조회
+    var usersSnap = await getDocs(query(collection(db, 'users'), where('role', 'in', ['student', 'teacher', 'master'])));
     var users = {};
     usersSnap.docs.forEach(function(d){
       users[d.id] = Object.assign({uid:d.id}, d.data());
