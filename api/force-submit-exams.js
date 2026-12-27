@@ -7,6 +7,7 @@
 
 const admin = require('firebase-admin');
 const pointRid = require('../lib/pointid.js');
+const EX = require('../lib/exam.js');
 var EXAM_SOURCE_LABELS = { practice:'연습용', daesung:'대성', megastudy:'메가스터디', etoos:'이투스', pyeongga:'평가원', office:'교육청', etc:'기타' };
 function examSourceLabel(v){ return EXAM_SOURCE_LABELS[v] || v || null; }
 
@@ -166,62 +167,7 @@ async function getPrevSubjectScores(studentUid, gradeType, examSource) {
   } catch (e) { return {}; }
 }
 
-async function awardGradeLevelReward(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr) {
-  if (!examDateStr || examDateStr < GRADE_REWARD_START_DATE) return;
-  var pts = gradeValue === '1' ? 10 : gradeValue === '2' ? 5 : 0;
-  if (!pts) return;
-  var reason = subjectLabel + ' ' + gradeValue + '등급 달성 (' + examName + ') (자동)';
-  try {
-    await addPointOnce({
-      branch: branch, studentUid: studentUid, type: 'plus', reason: reason, points: pts,
-      givenBy: 'system', givenByName: '자동지급'
-    });
-  } catch (e) {}
-}
-
-// 같은 학생·같은 사유 상점이 이미 있으면 다시 주지 않음 (중복 지급 방지)
-async function addPointOnce(data) {
-  try {
-    var dup = await db.collection('points').where('studentUid', '==', data.studentUid).where('reason', '==', data.reason).limit(1).get();
-    if (!dup.empty) return false;
-    var row = Object.assign({}, data, { createdAt: admin.firestore.FieldValue.serverTimestamp() });
-    // 문서 번호를 앱 제출(lib/exam.js)과 같게 고정 → 동시에 처리돼도 1건만 생김
-    await db.collection('points').doc(pointRid(data.studentUid, data.reason)).create(row);
-    return true;
-  } catch (e) { return false; }
-}
-
-async function awardExamRewards(studentUid, branch, exam, results, prevScores, subjectNameCache, sessionId) {
-  try { var su = await db.collection('users').doc(studentUid).get(); if (su.exists && su.data().graduated === true) return; } catch (e) {} // 졸업생은 상점 없음
-  var todayStr = examTodayDateStr();
-
-  await addPointOnce({
-    branch: branch, studentUid: studentUid, type: 'plus',
-    reason: '시험 응시 완료 (' + exam.title + ') (자동)', points: 3,
-    givenBy: 'system', givenByName: '자동지급'
-  }, true);
-
-  for (var i = 0; i < results.length; i++) {
-    var r = results[i];
-    if (!r) continue;
-    var subjName = await getSubjectLabel(studentUid, r.subject, subjectNameCache);
-    var subjDef = (exam.subjects && exam.subjects[r.subjectIndex]) || null;
-
-    // 같은 과목(r.subject 키)끼리만 비교되므로 이걸로 충분함 - 연습용 시험도 향상 판정에 포함
-    if (prevScores && prevScores[r.subject] != null && r.score > prevScores[r.subject]) {
-      await addPointOnce({
-        branch: branch, studentUid: studentUid, type: 'plus',
-        reason: subjName + ' 성적 향상 (' + prevScores[r.subject] + '점→' + r.score + '점, ' + exam.title + ') (자동)', points: 10,
-        givenBy: 'system', givenByName: '자동지급'
-      }, true);
-    }
-
-    if (subjDef && subjDef.gradeCutoffsEnabled && subjDef.gradeCutoffs) {
-      var grade = computeGradeFromCutoffs(subjDef.gradeCutoffs, r.score);
-      await awardGradeLevelReward(studentUid, branch, subjName, grade, exam.title, todayStr);
-    }
-  }
-}
+// 상점 지급은 lib/exam.js examRewards 로 통일 (예전 awardExamRewards·awardGradeLevelReward 는 중복 지급 위험이 있어 삭제)
 
 async function writeExamResultToGrades(studentUid, sessionId, examId, exam, results, subjectNameCache, electiveChoices) {
   var scores = {}, wrongBySubj = {};
@@ -408,32 +354,24 @@ module.exports = async function handler(req, res) {
 
         if (isLastSubject) {
           // 읽은 뒤 학생 제출이 먼저 처리됐으면 건너뜀 (중복 채점·중복 상점 방지)
-          try {
-            await sessDoc.ref.update({
-              status: 'graded',
-              subjectResults: results,
-              currentAnswers: {}
-            }, { lastUpdateTime: sessDoc.updateTime });
-          } catch (e) { if (e && (e.code === 9 || /precondition/i.test(e.message || ''))) continue; throw e; }
+          var claimedG = await EX.claimSubject(db, sessDoc.ref, subjIdx, subjectResult, { status: 'graded', currentAnswers: {} });
+          if (!claimedG) continue; // 학생 제출이 먼저 처리됨
+          results = claimedG;
           // "직전 최고점" 조회는 반드시 이번 성적을 저장하기 전에 해야 함 - 순서가 바뀌면
           // 방금 막 저장한 이번 점수 자신이 최고점 비교 대상에 섞여 들어가서, 진짜 신기록을
           // 세워도 "자기 자신보다 높지 않다"고 판정되어 상점이 안 나가는 버그가 생김
           var prevScores = await getPrevSubjectScores(sess.studentUid, exam.gradeType, examSourceLabel(exam.examSource));
           await writeExamResultToGrades(sess.studentUid, sessDoc.id, sess.examId, exam, results, subjectNameCache, sess.electiveChoices);
-          await awardExamRewards(sess.studentUid, exam.branch, exam, results, prevScores, subjectNameCache, sessDoc.id);
+          // 상점은 앱 제출(lib/exam.js)과 똑같은 함수로 — 같은 문서 번호라 어느 쪽이 먼저 줘도 1건만
+          var stuDoc = await db.collection('users').doc(sess.studentUid).get();
+          await EX.examRewards(db, sess.studentUid, exam.branch || (stuDoc.exists && stuDoc.data().branch) || '', sessDoc.id,
+            Object.assign({ id: sess.examId }, exam), results, prevScores, sess.electiveChoices || {}, EX.namesOf(stuDoc.exists ? stuDoc.data() : null));
           await syncScheduleTodoDone(sess.studentUid, sess.examId, exam, results);
           fullyCompleted++;
         } else {
           var breakMin = subj.breakAfterMin || 0;
-          try {
-            await sessDoc.ref.update({
-              status: 'break',
-              subjectResults: results,
-              currentAnswers: {},
-              currentSubjectIndex: subjIdx + 1,
-              breakDeadlineMs: now + breakMin * 60000
-            }, { lastUpdateTime: sessDoc.updateTime });
-          } catch (e) { if (e && (e.code === 9 || /precondition/i.test(e.message || ''))) continue; throw e; }
+          var claimedB = await EX.claimSubject(db, sessDoc.ref, subjIdx, subjectResult, { status: 'break', currentAnswers: {}, currentSubjectIndex: subjIdx + 1, breakDeadlineMs: now + breakMin * 60000 });
+          if (!claimedB) continue; // 학생 제출이 먼저 처리됨
           movedToBreak++;
         }
         forceSubmittedSubjects++;

@@ -1,7 +1,7 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, deleteField, collection, query, where, orderBy, onSnapshot, serverTimestamp, getDocs, limit, arrayUnion, arrayRemove, increment, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, deleteField, collection, query, where, orderBy, onSnapshot, serverTimestamp, getDocs, limit, arrayUnion, arrayRemove, increment, writeBatch, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
 import { getStorage, ref as storageRef, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 
@@ -905,8 +905,8 @@ window.runExamForceSubmitNow = function(filterExamId, filterUid){
             var isLastSubject = (subjIdx >= exam.subjects.length - 1);
 
             if (isLastSubject) {
-              return updateDoc(doc(db,'examSessions',s.id), {status:'graded', subjectResults:results, currentAnswers:{}})
-                .then(function(){ return _getPrevSubjectScores(sess.studentUid, exam.gradeType, examSourceLabel(exam.examSource)); })
+              return _claimExamSubject(s.id, subjIdx, subjectResult, {status:'graded', currentAnswers:{}})
+                .then(function(rs){ if (!rs) throw 'SKIP'; results = rs; return _getPrevSubjectScores(sess.studentUid, exam.gradeType, examSourceLabel(exam.examSource)); })
                 .then(function(prevScores){
                   return _writeExamResultToGrades(sess.studentUid, s.id, exam, results, sess.electiveChoices, sess.unknownBySubj).then(function(){
                     _awardExamRewards(sess.studentUid, exam, results, prevScores, sess.electiveChoices, s.id);
@@ -914,13 +914,13 @@ window.runExamForceSubmitNow = function(filterExamId, filterUid){
                 })
                 .then(function(){ return MP_onExamCompleted(sess.studentUid, exam.id, results, exam); })
                 .then(function(){ fullyCompleted++; forceSubmittedSubjects++; })
-                .catch(function(e){ console.error(e); errors++; });
+                .catch(function(e){ if (e === 'SKIP') return; console.error(e); errors++; });
             } else {
               var breakMin = subj.breakAfterMin || 0;
-              return updateDoc(doc(db,'examSessions',s.id), {
-                status:'break', subjectResults:results, currentAnswers:{},
+              return _claimExamSubject(s.id, subjIdx, subjectResult, {
+                status:'break', currentAnswers:{},
                 currentSubjectIndex: subjIdx+1, breakDeadlineMs: now + breakMin*60000
-              }).then(function(){ movedToBreak++; forceSubmittedSubjects++; }).catch(function(){ errors++; });
+              }).then(function(rs){ if (rs) { movedToBreak++; forceSubmittedSubjects++; } }).catch(function(){ errors++; });
             }
           }
 
@@ -3181,7 +3181,7 @@ function _resultSubjName(r, exam, choices){
   var sd = exam && exam.subjects && exam.subjects[r.subjectIndex];
   var el = choices && (choices[r.subjectIndex] || choices[String(r.subjectIndex)]);
   var code = (sd && sd.subject) || r.subject;
-  if (/^ex\d+$/.test(code||'')) return el || (sd ? _resolveSubjDisplayName(sd) : '탐구');
+  if (/^ex\d+$/.test(code||'')) return el || ((sd && sd.exCategory) === 'so' ? '사회탐구' : '과학탐구'); // 성적표 칸 이름·서버와 같게
   var base = subjectNames[code] || code;
   return el ? base+' ('+el+')' : base;
 }
@@ -4145,10 +4145,11 @@ function _gradUids(){
   }).catch(function(){ return _gradUidCache || {}; });
 }
 window._gradUids = _gradUids;
-function _awardGradeLevelReward(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr){
-  _gradUids().then(function(g){ if (!g[studentUid]) _awardGradeLevelRewardGo(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr); });
+// subjKey: 성적표 과목 칸 키(ko·ma·sc1 등) — 상점 문서 번호를 과목 이름이 아닌 키로 고정해 서버와 중복되지 않게
+function _awardGradeLevelReward(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr, subjKey){
+  _gradUids().then(function(g){ if (!g[studentUid]) _awardGradeLevelRewardGo(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr, subjKey); });
 }
-function _awardGradeLevelRewardGo(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr){
+function _awardGradeLevelRewardGo(studentUid, branch, subjectLabel, gradeValue, examName, examDateStr, subjKey){
   // 학생 기기에서는 상점을 만들지 않음 — 앱 시험 결과의 등급 상점은 서버가 채점하면서 지급하고,
   // 학생이 직접 입력한 성적은 선생님이 확인·수정할 때(선생님 기기) 지급됨
   if (!currentProfile || (currentProfile.role !== 'teacher' && currentProfile.role !== 'master')) return;
@@ -4159,7 +4160,7 @@ function _awardGradeLevelRewardGo(studentUid, branch, subjectLabel, gradeValue, 
   _addPointOnce({
     branch: branch, studentUid: studentUid, type:'plus', reason: reason, points: pts,
     givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
-  });
+  }, subjKey ? 'grade|'+examName+'|'+subjKey+'|'+gradeValue : null);
 }
 
 function _awardExamRewards(studentUid, exam, results, prevScores, electiveChoices, sessionId){
@@ -4167,6 +4168,23 @@ function _awardExamRewards(studentUid, exam, results, prevScores, electiveChoice
 }
 // 같은 학생·같은 사유의 상점이 이미 있으면 다시 주지 않음 — 예전 '성적 누락 복구'를 여러 번 누르면
 // 같은 시험 상점이 여러 번 나가던 오류(2026-09-04 일괄 복구 때 227건 중복) 방지
+// 과목 채점 결과를 한 번만 기록 (서버 lib/exam.js claimSubject 와 같은 규칙) — 선생님 기기 강제 제출이
+// 학생 제출·서버 강제 제출과 겹쳐도 먼저 들어온 하나만 성공, 나머지는 null
+function _claimExamSubject(sessionId, subjIdx, result, extra){
+  var ref = doc(db,'examSessions',sessionId);
+  return runTransaction(db, function(tx){
+    return tx.get(ref).then(function(cur){
+      if (!cur.exists()) return null;
+      var x = cur.data();
+      if (x.status === 'graded' || (x.currentSubjectIndex||0) !== subjIdx) return null;
+      var rs = (x.subjectResults||[]).slice();
+      if (rs[subjIdx]) return null;
+      rs[subjIdx] = result;
+      tx.update(ref, Object.assign({ subjectResults: rs }, extra));
+      return rs;
+    });
+  });
+}
 // 자동 상점 문서 번호 = "학생 + 사유" (서버 lib/pointid.js 와 같은 계산식) — 서버와 선생님 기기가 동시에 줘도 1건만
 function _pointRid(uid, reason){
   return crypto.subtle.digest('SHA-1', new TextEncoder().encode(String(reason))).then(function(buf){
@@ -4175,10 +4193,11 @@ function _pointRid(uid, reason){
   });
 }
 window._pointRid = _pointRid;
-function _addPointOnce(data){
+function _addPointOnce(data, idKey){
   return getDocs(query(collection(db,'points'), where('studentUid','==',data.studentUid), where('reason','==',data.reason))).then(function(snap){
     if (!snap.empty) return false;
-    return _pointRid(data.studentUid, data.reason).then(function(id){ return setDoc(doc(db,'points',id), data); }).then(function(){ return true; });
+    // idKey: 이름이 아닌 과목 코드·세션 번호로 만든 고정 키 (서버 lib/exam.js 와 같은 규칙)
+    return _pointRid(data.studentUid, idKey || data.reason).then(function(id){ return setDoc(doc(db,'points',id), data); }).then(function(){ return true; });
   }).catch(function(){ return false; });
 }
 function _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoices, sessionId){
@@ -4205,16 +4224,15 @@ function _awardExamRewardsGo(studentUid, exam, results, prevScores, electiveChoi
         branch: branch, studentUid: studentUid, type:'plus',
         reason: subjName+' 성적 향상 ('+prevScores[subj]+'점→'+r.score+'점, '+exam.title+') (자동)', points: 10,
         givenBy:'system', givenByName:'자동지급', createdAt: serverTimestamp()
-      });
+      }, sessionId ? 'up|'+sessionId+'|'+r.subjectIndex : null);
     }
+  });
 
-    // 3) 등급 기반 상점 - 1등급 +10, 2등급 +5 (선택과목별 등급컷이 있으면 그걸 우선 씀)
-    if (subjDef && subjDef.gradeCutoffsEnabled && subjDef.gradeCutoffs) {
-      var chosenElectiveForReward = electiveChoices && electiveChoices[r.subjectIndex];
-      var cutoffsForReward = (chosenElectiveForReward && subjDef.gradeCutoffsByElective && subjDef.gradeCutoffsByElective[chosenElectiveForReward]) ? subjDef.gradeCutoffsByElective[chosenElectiveForReward] : subjDef.gradeCutoffs;
-      var grade = computeGradeFromCutoffs(cutoffsForReward, r.score);
-      _awardGradeLevelReward(studentUid, branch, subjName, grade, exam.title, examDateStr);
-    }
+  // 3) 등급 기반 상점 - 1등급 +10, 2등급 +5 — 성적표와 같은 과목 칸(key) 기준 (서버 lib/exam.js 와 같은 규칙)
+  var builtForReward = _buildGradesScoresFromResults(exam, results, electiveChoices || {}, null);
+  Object.keys(builtForReward.scores || {}).forEach(function(k){
+    var sc = builtForReward.scores[k];
+    if (sc && sc.grade) _awardGradeLevelReward(studentUid, branch, sc.label, String(sc.grade), exam.title, examDateStr, k);
   });
 }
 
@@ -6063,7 +6081,7 @@ function _syncGradesAfterManualReview(sessionId, results, sess){
       var built = _buildGradesScoresFromResults(exam, results, (sess && sess.electiveChoices) || {}, sess && sess.unknownBySubj);
       Object.keys(built.scores).forEach(function(k){
         var sc = built.scores[k];
-        if (sc.grade) _awardGradeLevelReward(gData.uid, gData.branch||getBranch(), sc.label, sc.grade, gData.examName||exam.title||'', gData.examDate||_examTodayDateStr());
+        if (sc.grade) _awardGradeLevelReward(gData.uid, gData.branch||getBranch(), sc.label, String(sc.grade), gData.examName||exam.title||'', gData.examDate||_examTodayDateStr(), k);
       });
       var upd = { scores: built.scores, wrongBySubj: built.wrongBySubj };
       if (built.unknownBySubj) upd.unknownBySubj = built.unknownBySubj;
@@ -9796,7 +9814,7 @@ window.saveGrade=function(){
     Object.keys(scores).forEach(function(key){
       var s = scores[key];
       if (s && s.grade) {
-        _awardGradeLevelReward(targetUid, _branchForReward, s.label||key, String(s.grade), examName, examDate);
+        _awardGradeLevelReward(targetUid, _branchForReward, s.label||key, String(s.grade), examName, examDate, key);
       }
     });
     closeModal('modal-add-grade');alert('성적이 저장되었습니다!');invalidateTeacherTabCache(2);if(currentProfile.role==='student')loadGrades(type);
@@ -11232,7 +11250,7 @@ window.saveEditGrade=function(){
     Object.keys(scores).forEach(function(key){
       var s = scores[key];
       if (s && s.grade) {
-        _awardGradeLevelReward(studentUid, _branchForReward, s.label||key, String(s.grade), examName, examDate);
+        _awardGradeLevelReward(studentUid, _branchForReward, s.label||key, String(s.grade), examName, examDate, key);
       }
     });
     closeModal('modal-edit-grade');
