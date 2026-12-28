@@ -327,7 +327,7 @@
     var LIM = 9;
     var st = '<section class="t2-box" aria-label="학생 상태"><div class="t2-bh">학생 상태<span class="r">' + N + '명</span></div>' + lanes.map(function (l) {
       return '<div class="t2-lane"><div class="lb"><b style="color:' + l[1] + '">' + l[2].length + '</b><span style="color:' + l[1] + '">' + l[0] + '</span></div><div class="t2-ppl">'
-        + l[2].slice(0, LIM).map(function (p) { return '<button type="button" class="t2-pc" data-t2="stu" data-v="' + esc(p[0].uid) + '" title="' + esc(p[0].name) + ' 코멘트 열기">' + av(p[0].name, 24) + esc(p[0].name) + (p[1] ? '<small style="' + (p[2] ? 'color:var(--red)' : '') + '">' + esc(p[1]) + '</small>' : '') + '</button>'; }).join('')
+        + l[2].slice(0, LIM).map(function (p) { return '<button type="button" class="t2-pc" data-t2="stu" data-v="' + esc(p[0].uid) + '" title="' + esc(p[0].name) + ' 학생 페이지 열기">' + av(p[0].name, 24) + esc(p[0].name) + (p[1] ? '<small style="' + (p[2] ? 'color:var(--red)' : '') + '">' + esc(p[1]) + '</small>' : '') + '</button>'; }).join('')
         + (l[2].length > LIM ? '<span class="t2-pc more">+' + (l[2].length - LIM) + '</span>' : '') + '</div></div>';
     }).join('') + '</section>';
     var top = '<section class="t2-box" aria-label="이달 순공"><div class="t2-bh">' + SVG(IC.trophy, 17) + '이달 순공 TOP 5</div>' + (T.top ? (T.top.length ? T.top.map(function (x, i) { return '<div class="t2-t5"><span class="rk' + (i ? '' : ' g') + '">' + (i + 1) + '</span>' + av(x.name, 24) + esc(x.name) + '<b>' + Math.floor(x.secs / 3600) + 'h ' + p2(Math.floor(x.secs % 3600 / 60)) + 'm</b></div>'; }).join('') : '<div class="t2-empty">이번 달 기록이 아직 없어요</div>') : '<div class="t2-empty">불러오는 중…</div>') + '</section>';
@@ -341,7 +341,7 @@
     if (a === 'tab') window.teacherTab(+v);
     else if (a === 'rev') { if (window.OGX) OGX.review(v); }
     else if (a === 'ret') { b.disabled = true; OGX.ret(v).then(function () { render(); }, function (er) { b.disabled = false; alert('복귀 처리 실패: ' + er.message); }); }
-    else if (a === 'stu') { if (window.goToStudentComment) window.goToStudentComment(v); }
+    else if (a === 'stu') { if (window.openStudentPage) window.openStudentPage(v); else if (window.goToStudentComment) window.goToStudentComment(v); }
     else if (a === 'legacy') { T.legacy = true; window.teacherTab(0); }
   }
   function mount(c) {
@@ -370,5 +370,6 @@
     if (window.OGX) OGX.on(function () { if (document.getElementById('t2') && T.data) render(); });
     return true;
   }
+  window.T2 = { load: load, get: function () { return T.data; }, av: av, ring: ring, dday: dday };
   (function wait(n) { if (!hook() && n < 400) setTimeout(function () { wait(n + 1); }, 50); })(0);
 })();
