@@ -173,7 +173,7 @@
     /* 상벌점 */
     var P = O.pts, grad = !!s.graduated;
     var pts = '<div class="u2-cd"><div class="u2-ch">' + SVG(IC.star) + '상벌점</div><div style="display:flex;align-items:center;gap:14px"><div class="u2-bal">' + (grad ? 0 : P.plus - P.minus) + '<small>점</small></div><div style="font-size:11.5px;color:var(--ink3);line-height:1.5">상점 <b style="color:var(--green)">' + (grad ? 0 : P.plus) + '</b> · 벌점 <b style="color:var(--red)">' + (grad ? 0 : P.minus) + '</b></div></div>'
-      + (P.recent.length ? P.recent.map(function (p) { var pl = p.type === 'plus'; return '<div class="u2-pl"><span class="u2-chip" style="background:' + (pl ? '#E3EFE7' : '#FBE5E3') + ';color:' + (pl ? 'var(--green)' : 'var(--red)') + '">' + (pl ? '상점' : p.type === 'minus' ? '벌점' : '사용') + '</span><span>' + esc(p.reason || '') + '</span><b style="color:' + (pl ? 'var(--green)' : 'var(--red)') + '">' + (pl ? '+' : '−') + (parseInt(p.points, 10) || 0) + '</b></div>'; }).join('') : '<div class="u2-empty">아직 기록이 없어요</div>') + '</div>';
+      + (P.recent.length ? P.recent.map(function (p) { var pl = p.type === 'plus'; return '<div class="u2-pl"><span class="u2-chip" style="background:' + (pl ? '#E3EFE7' : '#FBE5E3') + ';color:' + (pl ? 'var(--green)' : 'var(--red)') + '">' + (pl ? '상점' : p.type === 'minus' ? '벌점' : p.type === 'offset' ? '상쇄' : '사용') + '</span><span>' + esc(p.reason || '') + '</span><b style="color:' + (pl ? 'var(--green)' : 'var(--red)') + '">' + (pl ? '+' : '−') + (parseInt(p.points, 10) || 0) + '</b></div>'; }).join('') : '<div class="u2-empty">아직 기록이 없어요</div>') + '</div>';
     el.innerHTML = head + tabs + '<div class="u2-g">' + today + rings + bars + grades + pts + '</div>';
   }
   function select(uid) {
