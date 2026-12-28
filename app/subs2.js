@@ -28,14 +28,25 @@
       return f.getDocs(f.query(f.collection(f.db, 'wordAssign'), f.where('date', '>=', dates[0]), f.where('date', '<=', dates[5]))).catch(function () { return { docs: [] }; }).then(function (ws) {
         var w = {};
         ws.docs.forEach(function (d) { var a = d.data(); if (a.branch && a.branch !== br) return; var k = a.studentUid + '|' + a.date; (w[k] || (w[k] = [])).push(a); });
-        S.data = { j: j, studs: studs, dfBy: dfBy, dates: dates, w: w, today: ymd(kst()) };
+        // 학생별 Daily Finale 시작일: 개인 시작일(일정 미루기 포함)과 가입일(또는 교사가 정한 dfJoin) 중 늦은 날 — 그 전 칸은 '시작 전'
+        var startOf = {};
+        studs.forEach(function (s) {
+          var own = (dfBy[s.uid] || {}).ownStart || j.start, ca = s.createdAt, cd = null;
+          if (ca && ca.toDate) cd = ymd(new Date(ca.toDate().getTime() + (9 * 60 + new Date().getTimezoneOffset()) * 60000));
+          else if (typeof ca === 'number') cd = ymd(new Date(ca + (9 * 60 + new Date().getTimezoneOffset()) * 60000));
+          var jn = /^\d{4}-\d\d-\d\d$/.test(String(s.dfJoin || '')) ? s.dfJoin : cd;
+          startOf[s.uid] = jn && jn > own ? jn : own;
+        });
+        S.data = { j: j, studs: studs, dfBy: dfBy, dates: dates, w: w, today: ymd(kst()), startOf: startOf };
         S.loading = false; return S.data;
       });
     }).catch(function (e) { S.loading = false; throw e; });
   }
   /* 한 칸의 상태 */
   function dfCell(D, uid, i) {
-    var x = ((D.j.subs || {})[uid] || {})[DAYS[i]], date = D.dates[i], td = D.today;
+    var date = D.dates[i], td = D.today;
+    var x = D.j.byDate ? ((D.j.byDate[uid] || {})[date]) : ((D.j.subs || {})[uid] || {})[DAYS[i]];
+    if (!x && D.startOf && D.startOf[uid] && date < D.startOf[uid]) return { k: 'pre', t: '—', sub: '시작 전' };
     if (x) return { k: x.status === 'corrected' ? 'ok' : 'late', t: x.score + '/' + x.total, sub: x.status === 'corrected' ? '' : '교정 전' };
     if (date > td) return { k: 'off', t: '' };
     if (date === td) return { k: 'wait', t: '아직' };
@@ -62,7 +73,7 @@
     var dfN = 0, dfD = 0, dfSum = 0, dfCnt = 0, wN = 0, wP = 0, missToday = [], retest = [];
     list.forEach(function (s) {
       DAYS.forEach(function (_, i) {
-        if (s.df) { var c = dfCell(D, s.uid, i); if (c.k !== 'off' && c.k !== 'wait') { dfN++; if (c.k === 'ok' || c.k === 'late') dfD++; } var x = ((D.j.subs || {})[s.uid] || {})[DAYS[i]]; if (x && x.total) { dfSum += x.score / x.total * 5; dfCnt++; } }
+        if (s.df) { var c = dfCell(D, s.uid, i); if (c.k !== 'off' && c.k !== 'wait' && c.k !== 'pre') { dfN++; if (c.k === 'ok' || c.k === 'late') dfD++; } var x = D.j.byDate ? ((D.j.byDate[s.uid] || {})[D.dates[i]]) : ((D.j.subs || {})[s.uid] || {})[DAYS[i]]; if (x && x.total) { dfSum += x.score / x.total * 5; dfCnt++; } }
         var w = wdCell(D, s.uid, i); if (w.k !== 'none' && w.k !== 'wait' && !w.sched) { wN++; if (w.k === 'ok') wP++; } if (w.sub === '재시험') retest.push(s);
       });
       var ti = D.dates.indexOf(D.today);
@@ -110,7 +121,7 @@
       '.s2-pair{display:flex;justify-content:center;gap:4px}',
       '.s2-c{width:42px;height:30px;border-radius:8px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px/1 Inter,system-ui,sans-serif}',
       '.s2-c i{font-style:normal;font:700 8.5px/1 system-ui,sans-serif;margin-top:2px}',
-      '.s2-c.ok{background:#E6F1EA;color:#2D6B4A}.s2-c.late{background:#FBF0DA;color:#9A6A15}.s2-c.miss{background:#FBE4E2;color:#C0353B}.s2-c.wait{background:#F3EFEA;color:#A79C98;font-size:10.5px}.s2-c.off{color:#B8AEA8;font-size:10px}.s2-c.off,.s2-c.none{background:repeating-linear-gradient(135deg,#F6F2ED 0 4px,#FBF9F6 4px 8px)}',
+      '.s2-c.ok{background:#E6F1EA;color:#2D6B4A}.s2-c.late{background:#FBF0DA;color:#9A6A15}.s2-c.miss{background:#FBE4E2;color:#C0353B}.s2-c.wait{background:#F3EFEA;color:#A79C98;font-size:10.5px}.s2-c.pre{background:repeating-linear-gradient(135deg,#F6F2ED 0 4px,#FBF8F4 4px 8px);color:#B8AEA8;font-size:11px}.s2-c.off{color:#B8AEA8;font-size:10px}.s2-c.off,.s2-c.none{background:repeating-linear-gradient(135deg,#F6F2ED 0 4px,#FBF9F6 4px 8px)}',
       '.s2-sum{width:104px;padding-right:14px!important}.s2-sum span{font:700 11px Inter,system-ui,sans-serif;display:flex;justify-content:space-between;margin-bottom:3px;color:var(--ink2)}.s2-sum .b{height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin-bottom:5px}.s2-sum .b u{display:block;height:100%}',
       '.s2-side .cd{background:#fff;border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:14px}',
       '.s2-side .ch{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:800;margin-bottom:8px;color:var(--ink)}.s2-side .ch svg{color:var(--gold)}.s2-side .ch span{margin-left:auto;font-size:11px;color:var(--ink3);font-weight:600}',
@@ -130,7 +141,7 @@
       var dfn = 0, wdn = 0, dft = 0, wdt = 0;
       var tds = DAYS.map(function (_, i) {
         var a = s.df ? dfCell(D, s.uid, i) : { k: 'none', t: '' }, b = wdCell(D, s.uid, i);
-        if (s.df && a.k !== 'off' && a.k !== 'wait') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; }
+        if (s.df && a.k !== 'off' && a.k !== 'wait' && a.k !== 'pre') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; }
         if (b.k !== 'none' && !b.sched && b.k !== 'wait') { wdt++; if (b.k === 'ok') wdn++; }
         var cel = function (c) { return '<span class="s2-c ' + c.k + '">' + esc(c.t) + (c.sub ? '<i>' + esc(c.sub) + '</i>' : '') + '</span>'; };
         return '<td class="' + (i === ti ? 'td' : '') + '"><div class="s2-pair">' + cel(a) + cel(b) + '</div></td>';
@@ -145,7 +156,7 @@
       + kr(st.df, 'Daily Finale 제출률', 0, st.df == null ? '—' : st.df + '<small>%</small>') + kr(st.wd, '단어 Test 통과율', 1, st.wd == null ? '—' : st.wd + '<small>%</small>') + kr(st.avg == null ? 0 : st.avg / 5 * 100, 'DF 평균 점수', 2, st.avg == null ? '—' : st.avg + '<small>/5</small>')
       + '<div class="s2-act"><button type="button" class="s2-btn" data-s2="print">' + SVG(IC.print) + '인쇄</button>' + (st.missToday.length ? '<button type="button" class="s2-btn dk" data-s2="pingall">' + SVG(IC.send) + '아직 안 낸 학생에게 알림</button>' : '') + '</div></div>'
       + '<div class="s2-ctl"><div class="s2-seg">' + ['전체', '고1', '고2', '고3'].map(function (g) { return '<button type="button" class="' + (g === S.grade ? 'on' : '') + '" data-s2="grade" data-v="' + g + '">' + g + '</button>'; }).join('') + '</div>'
-      + '<div class="s2-lgd"><span class="s2-c ok" style="height:22px">5/5</span>제출 <span class="s2-c late" style="height:22px">3<i>교정 전</i></span>교정 전·재시험 <span class="s2-c miss" style="height:22px">✕</span>미제출 <span class="s2-c wait" style="height:22px">아직</span>오늘 아직</div></div>'
+      + '<div class="s2-lgd"><span class="s2-c ok" style="height:22px">5/5</span>제출 <span class="s2-c late" style="height:22px">3<i>교정 전</i></span>교정 전·재시험 <span class="s2-c miss" style="height:22px">✕</span>미제출 <span class="s2-c pre" style="height:22px">—</span>시작 전 <span class="s2-c wait" style="height:22px">아직</span>오늘 아직</div></div>'
       + '<div class="s2-wrap"><div class="s2-mx"><table><thead><tr>' + th + '</tr></thead><tbody>' + (tr || '<tr><td colspan="8" class="s2-empty" style="padding:20px">학생이 없어요</td></tr>') + '</tbody></table></div>'
       + '<div class="s2-side"><div class="cd"><div class="ch">' + SVG(IC.alert) + '오늘 아직 안 낸 학생<span>' + st.missToday.length + '명</span></div>' + mt + '</div><div class="cd"><div class="ch">' + SVG(IC.abc) + '재시험 대기<span>' + st.retest.length + '명</span></div>' + rt + '</div></div></div>';
     S.last = { list: list, st: st };
@@ -160,12 +171,12 @@
     var head = '<tr><th class="n">학생</th>' + D.dates.map(function (dt, i) { return '<th colspan="2">' + DAYS[i] + ' ' + (+dt.slice(5, 7)) + '/' + (+dt.slice(8)) + '</th>'; }).join('') + '<th>DF</th><th>단어</th></tr><tr><th></th>' + DAYS.map(function () { return '<th class="s">DF</th><th class="s">단어</th>'; }).join('') + '<th></th><th></th></tr>';
     var body = list.map(function (s) {
       var dfn = 0, dft = 0, wdn = 0, wdt = 0;
-      var tds = DAYS.map(function (_, i) { var a = s.df ? dfCell(D, s.uid, i) : { k: 'none', t: '' }, b = wdCell(D, s.uid, i); if (s.df && a.k !== 'off' && a.k !== 'wait') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; } if (b.k !== 'none' && !b.sched && b.k !== 'wait') { wdt++; if (b.k === 'ok') wdn++; } var f = function (c) { return '<td class="' + c.k + '">' + esc(c.t) + (c.sub ? '<small>' + esc(c.sub) + '</small>' : '') + '</td>'; }; return f(a) + f(b); }).join('');
+      var tds = DAYS.map(function (_, i) { var a = s.df ? dfCell(D, s.uid, i) : { k: 'none', t: '' }, b = wdCell(D, s.uid, i); if (s.df && a.k !== 'off' && a.k !== 'wait' && a.k !== 'pre') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; } if (b.k !== 'none' && !b.sched && b.k !== 'wait') { wdt++; if (b.k === 'ok') wdn++; } var f = function (c) { return '<td class="' + c.k + '">' + esc(c.t) + (c.sub ? '<small>' + esc(c.sub) + '</small>' : '') + '</td>'; }; return f(a) + f(b); }).join('');
       return '<tr><td class="n">' + esc(s.name) + ' <small>' + esc(s.g) + '</small></td>' + tds + '<td><b>' + (s.df && dft ? dfn + '/' + dft : '—') + '</b></td><td><b>' + (wdt ? wdn + '/' + wdt : '—') + '</b></td></tr>';
     }).join('');
     var w = window.open('', '_blank'); if (!w) { alert('팝업이 막혀 있어요. 팝업을 허용해 주세요.'); return; }
-    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>제출 현황 ' + S.week + '주차</title><style>@page{size:A4 landscape;margin:12mm}body{font-family:Pretendard,"Noto Sans KR",sans-serif;color:#1C1617}h1{font-size:18px;margin:0 0 2px}p{margin:0 0 10px;font-size:11px;color:#7A6060}table{width:100%;border-collapse:collapse;font-size:10.5px}th,td{border:1px solid #E5DDD5;padding:4px 3px;text-align:center}th{background:#F7F1EA}th.s{font-size:9px;color:#8E8486}td.n,th.n{text-align:left;white-space:nowrap}td small{display:block;font-size:8px}.ok{background:#E6F1EA;color:#2D6B4A}.late{background:#FBF0DA;color:#9A6A15}.miss{background:#FBE4E2;color:#C0353B}.wait{color:#A79C98}.off,.none{background:#FAF8F5}tr{page-break-inside:avoid}.ft{margin-top:8px;font-size:9.5px;color:#8E8486}</style></head><body>'
-      + '<h1>제출 현황 · ' + S.week + '주차 (' + D.dates[0] + ' ~ ' + D.dates[5] + ')</h1><p>멘토즈 스터디카페 울산송정점 · ' + (S.grade === '전체' ? '전체 학년' : S.grade) + ' · Daily Finale 점수 / 단어 Test 점수 · ✕ 미제출</p><table>' + head + body + '</table><div class="ft">출력 ' + ymd(kst()) + ' · MONO PLANNER</div><script>setTimeout(function(){print()},300)<\/script></body></html>');
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>제출 현황 ' + S.week + '주차</title><style>@page{size:A4 landscape;margin:12mm}body{font-family:Pretendard,"Noto Sans KR",sans-serif;color:#1C1617}h1{font-size:18px;margin:0 0 2px}p{margin:0 0 10px;font-size:11px;color:#7A6060}table{width:100%;border-collapse:collapse;font-size:10.5px}th,td{border:1px solid #E5DDD5;padding:4px 3px;text-align:center}th{background:#F7F1EA}th.s{font-size:9px;color:#8E8486}td.n,th.n{text-align:left;white-space:nowrap}td small{display:block;font-size:8px}.ok{background:#E6F1EA;color:#2D6B4A}.late{background:#FBF0DA;color:#9A6A15}.miss{background:#FBE4E2;color:#C0353B}.wait{color:#A79C98}.off,.none{background:#FAF8F5}.pre{background:#F4F1EC;color:#B8AEA8}tr{page-break-inside:avoid}.ft{margin-top:8px;font-size:9.5px;color:#8E8486}</style></head><body>'
+      + '<h1>제출 현황 · ' + S.week + '주차 (' + D.dates[0] + ' ~ ' + D.dates[5] + ')</h1><p>멘토즈 스터디카페 울산송정점 · ' + (S.grade === '전체' ? '전체 학년' : S.grade) + ' · Daily Finale 점수 / 단어 Test 점수 · ✕ 미제출 · — 시작 전</p><table>' + head + body + '</table><div class="ft">출력 ' + ymd(kst()) + ' · MONO PLANNER</div><script>setTimeout(function(){print()},300)<\/script></body></html>');
     w.document.close();
   }
   function onClick(e) {
