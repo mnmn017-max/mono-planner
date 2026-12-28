@@ -10083,7 +10083,7 @@ function autoPlannerPenalty(){
   var SKIP_DATES=['2026-05-10','2026-05-11'];
   if(SKIP_DATES.indexOf(today)>=0) return;
   // 새 상벌점 규정 시작 뒤에는 서버가 매일 15시에 모든 학생을 판정 (앱을 안 열어도 같은 기준)
-  if(today >= (window.__ptStart||'2027-01-04')) return;
+  if(today >= (window.__ptStart||'2026-12-28')) return;
 
   // 신규 계정: 가입 당일에는 플래너 미제출 벌점을 부여하지 않음
   if (currentProfile.createdAt) {

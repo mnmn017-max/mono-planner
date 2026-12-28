@@ -96,11 +96,11 @@ service cloud.firestore {
     match /points/{id} {
       allow read: if isStaff() || owns('studentUid');
       // 상점(plus)·상쇄(offset)·사용(spend)은 선생님 또는 서버(/api/sec)만 기록.
-      // 학생 기기는 본인 '플래너 미제출' 자동 벌점(1점)만 기록할 수 있음 — 새 규정 시작(2027-01-04 KST) 전까지만.
+      // 학생 기기는 본인 '플래너 미제출' 자동 벌점(1점)만 기록할 수 있음 — 새 규정 시작(2026-12-28 KST) 전까지만.
       //   그 뒤로는 서버 예약 실행(lib/pts.js)이 매일 15시에 기록
       // 졸업생에게는 새 상벌점을 기록하지 않음 (기존 기록은 보관)
       allow create: if notGraduated(request.resource.data.studentUid) && (isStaff() || (willOwn('studentUid')
-                       && request.time < timestamp.value(1798988400000)
+                       && request.time < timestamp.value(1798383600000)
                        && request.resource.data.type == 'minus'
                        && request.resource.data.points == 1
                        && request.resource.data.reason is string
