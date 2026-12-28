@@ -37,6 +37,7 @@
       + (d > 0 ? '<circle cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + r + '" fill="none" stroke="url(#ptg' + id + ')" stroke-width="' + sw + '" stroke-linecap="round" stroke-dasharray="' + d.toFixed(1) + ' ' + C.toFixed(1) + '"/>' : '')
       + '</svg><div class="pt-ri">' + inner + '</div></div>';
   }
+  function tn(n) { n = String(n || '').trim(); return /(님|쌤)$/.test(n) ? n : (n ? n + ' 선생님' : '다른 선생님'); }
   function api(action, body) {
     if (!window.ptApi) return Promise.reject(new Error('앱을 새로고침해 주세요'));
     return window.ptApi(action, body);
@@ -153,7 +154,7 @@
     P.list = j.list; P.at = Date.now();
     if (fresh && P.first) { try { if (navigator.vibrate) navigator.vibrate([300, 120, 300]); } catch (e) { } }
     P.first = true;
-    if (P.sheet && P.sheet.id) { var cur = P.list.filter(function (x) { return x.id === P.sheet.id; })[0]; if (cur && cur.status === 'done') closeSheet(); else if (cur && cur.status === 'active' && cur.startedBy !== me) { closeSheet(); toast((cur.startedByName || '다른 선생님') + ' 선생님이 순찰 중이에요'); } }
+    if (P.sheet && P.sheet.id) { var cur = P.list.filter(function (x) { return x.id === P.sheet.id; })[0]; if (cur && cur.status === 'done') closeSheet(); else if (cur && cur.status === 'active' && cur.startedBy !== me) { closeSheet(); toast(tn(cur.startedByName) + '이 순찰 중이에요'); } }
     paint();
   }
   function tick() {
@@ -325,8 +326,8 @@
       var s = state(p), col = { ok: '#2D6B4A', late: '#B8892F', miss: '#C0353B', due: '#7B1D1D', active: '#7B1D1D' }[s], ic = { ok: 'check', late: 'clock', miss: 'x', due: 'bell', active: 'walk' }[s];
       var start = p.startedAt ? Math.round((p.startedAt - p.atMs) / 60000) : null, dur = p.doneAt && p.startedAt ? Math.max(1, Math.round((p.doneAt - p.startedAt) / 60000)) : null;
       var t, sub;
-      if (p.status === 'done') { t = esc(p.doneByName || p.startedByName) + ' 선생님 순찰 완료' + (dur ? ' · ' + dur + '분' : ''); sub = (s === 'late' ? '알림 ' + start + '분 뒤 시작' + (p.missNotified ? ' (원장님 알림 후)' : ' (재알림 후)') + ' · ' : '알림 ' + Math.max(0, start) + '분 뒤 시작 · ') + (p.notes.length ? p.notes.map(function (n) { return esc(n.name) + ' ' + esc(tagTxt(n)); }).join(' · ') : '이상 없음'); }
-      else if (p.status === 'active') { t = esc(p.startedByName) + ' 선생님 순찰 중'; sub = '알림 ' + Math.max(0, start) + '분 뒤 시작'; }
+      if (p.status === 'done') { t = esc(tn(p.doneByName || p.startedByName)) + ' 순찰 완료' + (dur ? ' · ' + dur + '분' : ''); sub = (s === 'late' ? '알림 ' + start + '분 뒤 시작' + (p.missNotified ? ' (원장님 알림 후)' : ' (재알림 후)') + ' · ' : '알림 ' + Math.max(0, start) + '분 뒤 시작 · ') + (p.notes.length ? p.notes.map(function (n) { return esc(n.name) + ' ' + esc(tagTxt(n)); }).join(' · ') : '이상 없음'); }
+      else if (p.status === 'active') { t = esc(tn(p.startedByName)) + ' 순찰 중'; sub = '알림 ' + Math.max(0, start) + '분 뒤 시작'; }
       else if (s === 'miss') { t = esc(p.period) + ' 순찰 놓침'; sub = esc(p.at) + ' 알림 → ' + MISS + '분 동안 아무도 시작 안 함 · 원장님께 알림 보냄'; }
       else { t = esc(p.period) + ' 순찰 알림 · 선생님 전원에게 보냄'; sub = '아직 아무도 시작 안 함' + (p.reminded ? ' · 다시 알림 보냄' : ''); }
       return '<div class="pt-row"><span class="pt-tm pt-n">' + esc(p.at) + '</span><span class="pt-ic" style="background:' + col + '1A;color:' + col + '">' + SVG(ic, 16, 2.2) + '</span><div style="flex:1;min-width:0"><b>' + t + '</b><div class="s">' + sub + '</div></div></div>';
@@ -462,5 +463,5 @@
     if (++tries < 200) setTimeout(wait, 150);
   })();
   function drawSheetTime() { var e = document.querySelector('#pt-sheet .pt-shh .pt-n'); var p = P.sheet && P.list.filter(function (x) { return x.id === P.sheet.id; })[0]; if (e && p) e.textContent = Math.max(0, Math.floor((now() - (p.startedAt || now())) / 60000)) + '분'; }
-  window.PT = { tick: tick, get: function () { return P; } };
+  window.PT = { tick: tick, get: function () { return P; }, paint: paint, preview: function (id) { P.sheet = { id: id, marks: {} }; drawSheet(); paint(); } };
 })();
