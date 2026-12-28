@@ -1140,9 +1140,13 @@
     else if (t.hasAttribute('data-logf')) { O.logF = t.getAttribute('data-logf'); drawTeacher(); }
     else { var a = t.getAttribute('data-og'); if (a === 'print') openPrint(); else if (a === 'new') pickStudent(staffNew); else if (a === 'new-sel') staffNew(stuOf(O.sel) || { uid: O.sel, name: (O.reqs.filter(function (r) { return r.studentUid === O.sel; })[0] || {}).studentName }); else if (a === 'unsel') { O.sel = null; drawTeacher(); } }
   });
+  // 한글 입력 중(조합 중)에 화면을 다시 그리면 'ㄱ ㅣ ㅁ'처럼 낱자로 쪼개짐 → 조합이 끝난 뒤에만 다시 그림
+  function ogQ(e) { O.q = e.target.value; var pos = e.target.selectionStart; drawTeacher(); var i = document.getElementById('og-q'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (x) { } } }
   document.addEventListener('input', function (e) {
-    if (e.target && e.target.id === 'og-q') { O.q = e.target.value; var pos = e.target.selectionStart; drawTeacher(); var i = document.getElementById('og-q'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (x) { } } }
+    if (e.target && e.target.id === 'og-q') { if (e.isComposing || e.target._ogComp) return; ogQ(e); }
   });
+  document.addEventListener('compositionstart', function (e) { if (e.target && e.target.id === 'og-q') e.target._ogComp = true; });
+  document.addEventListener('compositionend', function (e) { if (e.target && e.target.id === 'og-q') { e.target._ogComp = false; ogQ(e); } });
 
   /* 사이드바에 '외출 관리'(17) 넣기 — 시간표 바로 위 */
   var ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + IC.door + '</svg>';
