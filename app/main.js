@@ -11936,6 +11936,7 @@ var _curChatRoomId = null;       // 현재 열린 채팅방 ID
 var _curChatRoomMeta = null;     // 현재 채팅방 메타데이터
 var _unsubChatRooms = null;      // 채팅방 목록 리스너
 var _unsubChatMessages = null;   // 현재 방 메시지 리스너
+var _unsubChatRoomDoc = null;    // 현재 방 정보 리스너(열어 둔 동안 들어온 메시지의 안 읽음 숫자 0으로)
 var _chatRoomCache = [];          // 채팅방 목록 캐시
 var _selectedFileForChat = null;
 
@@ -12157,17 +12158,17 @@ function _kchatSubscribe(roomId, lim){
       var msgs = snap.docs.map(function(d){return Object.assign({_id:d.id}, d.data());}).reverse();
       _kchatScheduleRender(msgs);
       // 안 읽은 메시지에 내 읽음 표시 - 한 번에 묶어서 저장(저장 1번 = 화면 갱신 1번)
-      var batch = null, cnt = 0;
+      var batch = null, cnt = 0, _ids = [];
       snap.docs.forEach(function(d){
         if (cnt >= 450) return;
         var rb = d.data().readBy || [];
         if (rb.indexOf(currentUser.uid) !== -1 || _kchatReadPending[d.id]) return;
         if (!batch) batch = writeBatch(db);
-        _kchatReadPending[d.id] = 1;
+        _kchatReadPending[d.id] = 1; _ids.push(d.id);
         batch.update(doc(db, 'chatRooms', roomId, 'messages', d.id), {readBy: arrayUnion(currentUser.uid)});
         cnt++;
       });
-      if (batch && cnt) batch.commit().catch(function(e){ console.warn('읽음 표시 실패', e); });
+      if (batch && cnt) { batch.commit().catch(function(e){ console.warn('읽음 표시 실패', e); _ids.forEach(function(id){ delete _kchatReadPending[id]; }); }); }
     },
     function(err){ console.error('chat messages listen error', err); }
   );
@@ -12215,6 +12216,19 @@ window.openKChatRoom = function(roomId) {
   var view = document.getElementById('kchat-room-view');
   if (view) view.style.display = 'flex';
   pushHistory(function(){ closeKChatRoom(); });
+
+  // 방을 열어 둔 채 상대가 보낸 메시지는 상대 쪽에서 '내 안 읽음 +1'이 뒤늦게 저장됨 → 열려 있는 동안 계속 0으로 되돌림
+  // (예전엔 방을 열 때 한 번만 0으로 만들어서, 보고 있는 중에 온 메시지의 '1'이 목록에 그대로 남았음)
+  if (_unsubChatRoomDoc) { _unsubChatRoomDoc(); _unsubChatRoomDoc = null; }
+  _unsubChatRoomDoc = onSnapshot(doc(db, 'chatRooms', roomId), function(rd){
+    if (_curChatRoomId !== roomId || !rd.exists()) return;
+    var ru = rd.data().unread || {};
+    if (_curChatRoomMeta) _curChatRoomMeta.unread = Object.assign({}, ru);
+    if ((ru[currentUser.uid] || 0) > 0) {
+      var z = {}; z['unread.'+currentUser.uid] = 0;
+      updateDoc(doc(db, 'chatRooms', roomId), z).catch(function(e){ console.warn('미읽음 리셋 실패', e); });
+    }
+  }, function(){});
 
   // 메타데이터 가져오기
   getDoc(doc(db, 'chatRooms', roomId)).then(function(d){
@@ -12270,6 +12284,7 @@ window.openKChatRoom = function(roomId) {
 
 window.closeKChatRoom = function() {
   if (_unsubChatMessages) { _unsubChatMessages(); _unsubChatMessages = null; }
+  if (_unsubChatRoomDoc) { _unsubChatRoomDoc(); _unsubChatRoomDoc = null; }
   _curChatRoomId = null;
   _curChatRoomMeta = null;
   var isDesktop = window.matchMedia('(min-width:1024px)').matches;

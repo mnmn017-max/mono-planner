@@ -110,6 +110,9 @@
     var f = F(), br = me().branch;
     PC.unsubRooms = f.onSnapshot(f.query(f.collection(f.db, 'parentChats'), f.where('branch', '==', br)), function (s) {
       PC.rooms = s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      // 대화를 열어 둔 채 받은 메시지: 학부모 쪽에서 '안 읽음 +1'이 메시지보다 늦게 저장되므로 방 정보가 바뀔 때도 0으로 되돌림
+      var op = PC.sel && document.getElementById('pc-msgs') && PC.rooms.filter(function (r) { return r.id === PC.sel; })[0];
+      if (op && op.unreadStaff) { op.unreadStaff = 0; f.updateDoc(f.doc(f.db, 'parentChats', PC.sel), { unreadStaff: 0 }).catch(function () { }); }
       badge(); if (PC.mode === 'parent' && document.getElementById('pc-wrap')) drawList();
     }, function () { });
   }
