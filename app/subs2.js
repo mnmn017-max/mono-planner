@@ -46,6 +46,8 @@
   function dfCell(D, uid, i) {
     var date = D.dates[i], td = D.today;
     var x = D.j.byDate ? ((D.j.byDate[uid] || {})[date]) : ((D.j.subs || {})[uid] || {})[DAYS[i]];
+    if (x && x.brk) return { k: 'pre', t: '—', sub: '휴식' };
+    if (x && x.pre) x = null;
     if (!x && D.startOf && D.startOf[uid] && date < D.startOf[uid]) return { k: 'pre', t: '—', sub: '시작 전' };
     if (x) return { k: x.status === 'corrected' ? 'ok' : 'late', t: x.score + '/' + x.total, sub: x.status === 'corrected' ? '' : '교정 전' };
     if (date > td) return { k: 'off', t: '' };
@@ -73,7 +75,7 @@
     var dfN = 0, dfD = 0, dfSum = 0, dfCnt = 0, wN = 0, wP = 0, missToday = [], retest = [];
     list.forEach(function (s) {
       DAYS.forEach(function (_, i) {
-        if (s.df) { var c = dfCell(D, s.uid, i); if (c.k !== 'off' && c.k !== 'wait' && c.k !== 'pre') { dfN++; if (c.k === 'ok' || c.k === 'late') dfD++; } var x = D.j.byDate ? ((D.j.byDate[s.uid] || {})[D.dates[i]]) : ((D.j.subs || {})[s.uid] || {})[DAYS[i]]; if (x && x.total) { dfSum += x.score / x.total * 5; dfCnt++; } }
+        if (s.df) { var c = dfCell(D, s.uid, i); if (c.k !== 'off' && c.k !== 'wait' && c.k !== 'pre') { dfN++; if (c.k === 'ok' || c.k === 'late') dfD++; } var x = D.j.byDate ? ((D.j.byDate[s.uid] || {})[D.dates[i]]) : ((D.j.subs || {})[s.uid] || {})[DAYS[i]]; if (x && x.total && !x.pre && !x.brk) { dfSum += x.score / x.total * 5; dfCnt++; } }
         var w = wdCell(D, s.uid, i); if (w.k !== 'none' && w.k !== 'wait' && !w.sched) { wN++; if (w.k === 'ok') wP++; } if (w.sub === '재시험') retest.push(s);
       });
       var ti = D.dates.indexOf(D.today);
