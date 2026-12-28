@@ -83,7 +83,7 @@
       '.pt-btn.gl{flex:1;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22);color:#FFF1DE}',
       '.pt-btn.dk{background:var(--ink);border-color:var(--ink);color:#fff}.pt-btn.bg{background:var(--burg);border-color:var(--burg);color:#fff}',
       '.pt-btn.sm{height:36px;font-size:12.5px;border-radius:11px;padding:0 12px}',
-      '@media (min-width:900px){.pt-ban{display:flex;align-items:center;gap:24px;padding:20px 26px}.pt-ban .pt-bb{margin-top:0;flex-direction:column;min-width:200px}.pt-ban .pt-bt{flex:1}}',
+      '@media (min-width:900px){.pt-ban{display:flex;align-items:center;gap:24px;padding:20px 26px}.pt-ban .pt-bb{margin-top:0;flex-direction:column;min-width:210px}.pt-ban .pt-bb .pt-btn{flex:none;height:44px}.pt-ban .pt-bt{flex:1}}',
       '.pt-ban.slim{padding:14px 18px}.pt-ban.slim .pt-bh{font-size:16px}',
       /* 떠 있는 알림 (다른 탭) */
       '#pt-fab{position:fixed;right:20px;bottom:24px;z-index:900;display:flex;align-items:center;gap:10px;padding:10px 12px 10px 14px;border-radius:18px;background:linear-gradient(165deg,#3A0C16,#6E1A26);color:#FFF1DE;box-shadow:0 16px 30px -10px rgba(40,10,12,.6);font-size:13px;font-weight:800;cursor:pointer;border:0;font-family:inherit}',
