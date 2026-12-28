@@ -45,7 +45,7 @@
     var cb = commentBadge(); if (cb) out.push({ k: 'cmt', id: 'cmt', name: '코멘트 답장', tag: '답장', kind: 'cmt', txt: '학생이 코멘트에 답장했어요 · ' + cb + '건', t: Date.now(), un: cb });
     S.notices.forEach(function (n) { out.push({ k: 'notice', id: n.id, name: n.title || '공지', tag: '공지', kind: 'notice', txt: (n.target === 'all' ? '전체' : n.target === '__parents' ? '학부모' : n.target) + ' · 읽음 ' + ((n.readBy || []).length), t: ms(n.createdAt), un: 0, n: n }); });
     var f = S.f, q = S.q.trim();
-    out = out.filter(function (x) { return (f === '전체' || (f === '학생' && (x.kind === 'stu' || x.kind === 'group' || x.kind === 'staff')) || (f === '학부모' && x.kind === 'parent') || (f === '답장' && x.kind === 'cmt') || (f === '공지' && x.kind === 'notice')) && (!q || (x.name + ' ' + (x.kids || []).join(' ') + ' ' + x.txt).indexOf(q) >= 0); });
+    out = out.filter(function (x) { return (f === '전체' || (f === '학생' && x.kind === 'stu') || (f === '선생님·단톡' && (x.kind === 'group' || x.kind === 'staff')) || (f === '학부모' && x.kind === 'parent') || (f === '답장' && x.kind === 'cmt') || (f === '공지' && x.kind === 'notice')) && (!q || (x.name + ' ' + (x.kids || []).join(' ') + ' ' + x.txt).indexOf(q) >= 0); });
     return out.sort(function (a, b) { return (b.un ? 1 : 0) - (a.un ? 1 : 0) || b.t - a.t; });
   }
   var TAG = { stu: ['#E4EBF3', 'var(--navy)'], staff: ['#EEE8E2', 'var(--ink2)'], group: ['#F7EDD8', '#8A6418'], parent: ['#F6E6E3', 'var(--burg)'], cmt: ['#FFF1D9', '#8A6418'], notice: ['#EEE8E2', 'var(--ink2)'] };
@@ -132,6 +132,13 @@
           + '<div class="k2-row">' + SVG(IC.msg, 15) + '오늘 플래너<b style="color:' + (D.planned[s.uid] ? 'var(--green)' : 'var(--red)') + '">' + (D.planned[s.uid] ? '제출' : '아직') + '</b></div>'
           + '<div class="k2-qb"><button type="button" data-k2="cmtStu" data-v="' + esc(s.uid) + '">' + SVG(IC.msg, 15) + '코멘트</button><button type="button" data-k2="stu" data-v="' + esc(s.uid) + '">' + SVG(IC.user, 15) + '학생 페이지</button></div>';
       } else if (x.k === 'parent') inf.innerHTML = '<div class="k2-pv">' + av(x.name, 58) + '<b>' + esc(x.name) + '</b><span>' + (x.kids.length ? '자녀 ' + esc(x.kids.join(', ')) : '학부모') + '</span></div><div class="k2-empty" style="padding:14px 0">학부모는 학생과 선생님의 채팅을 볼 수 없어요</div>';
+      else if (x.k === 'notice' && D) {
+        var rb = x.n.readBy || [], tg = x.n.target, aud = tg === 'all' ? D.students : tg === '__parents' ? [] : D.students.filter(function (s2) { return s2.name === tg; });
+        var unr = aud.filter(function (s2) { return rb.indexOf(s2.uid) < 0; });
+        inf.innerHTML = '<div class="k2-pv"><span class="k2-ic">' + SVG(IC.bell, 22) + '</span><b>' + (aud.length ? (aud.length - unr.length) + ' / ' + aud.length + '명 읽음' : '읽음 ' + rb.length + '명') + '</b><span>' + esc(tg === 'all' ? '전체 학생' : tg === '__parents' ? '학부모' : tg) + '</span></div>'
+          + (unr.length ? '<div style="font-size:12px;font-weight:800;color:var(--ink2);margin:12px 0 6px">아직 안 읽은 학생</div><div style="display:flex;flex-wrap:wrap;gap:6px">' + unr.map(function (s2) { return '<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:20px;background:var(--soft);font-size:12px;font-weight:700">' + av(s2.name, 22) + esc(s2.name) + '</span>'; }).join('') + '</div>' : (aud.length ? '<div class="k2-empty" style="padding:14px 0">모두 읽었어요 ✨</div>' : ''));
+      }
+      else if (x.k === 'chat' && x.kind === 'stu') inf.innerHTML = '<div class="k2-empty">졸업생이거나 정지된 학생과의 대화예요</div>';
       else inf.innerHTML = '<div class="k2-empty">학생 정보가 없는 대화예요</div>';
     }
     /* 최근 대화 (읽기만) */
@@ -167,7 +174,7 @@
     c.innerHTML = '<div class="teacher-content-inner"><div class="k2" id="k2"><div class="k2-hd"><div><h2>모아보기</h2><div class="sub">학생 · 학부모 채팅 · 코멘트 답장 · 공지</div></div>'
       + '<div class="k2-k"><span>안 읽은 메시지</span><b id="k2-k1">–</b></div><div class="k2-k"><span>답장 기다리는 코멘트</span><b id="k2-k2">–</b></div><div class="k2-k"><span>최근 공지 읽음</span><b id="k2-k3">–</b></div>'
       + '<div class="k2-act"><button type="button" class="k2-btn" data-k2="notice">' + SVG(IC.bell) + '공지 쓰기</button><button type="button" class="k2-btn dk" data-k2="new">' + SVG(IC.plus) + '새 메시지</button></div></div>'
-      + '<div class="k2-3"><div class="k2-pane k2-lp"><div class="k2-lh"><label class="k2-srch">' + SVG(IC.search, 15) + '<input type="search" id="k2-q" placeholder="이름·내용 찾기" aria-label="대화 찾기"></label><div class="k2-fil">' + ['전체', '학생', '학부모', '답장', '공지'].map(function (f) { return '<button type="button" class="' + (f === S.f ? 'on' : '') + '" data-k2="f" data-v="' + f + '">' + f + '</button>'; }).join('') + '</div></div><div class="k2-list" id="k2-list"><div class="k2-empty">불러오는 중…</div></div></div>'
+      + '<div class="k2-3"><div class="k2-pane k2-lp"><div class="k2-lh"><label class="k2-srch">' + SVG(IC.search, 15) + '<input type="search" id="k2-q" placeholder="이름·내용 찾기" aria-label="대화 찾기"></label><div class="k2-fil">' + ['전체', '학생', '학부모', '선생님·단톡', '답장', '공지'].map(function (f) { return '<button type="button" class="' + (f === S.f ? 'on' : '') + '" data-k2="f" data-v="' + f + '">' + f + '</button>'; }).join('') + '</div></div><div class="k2-list" id="k2-list"><div class="k2-empty">불러오는 중…</div></div></div>'
       + '<div class="k2-pane k2-cv k2-cvp" id="k2-cv"></div><div class="k2-pane k2-inf k2-inf-p" id="k2-inf"></div></div></div></div>';
     var root = document.getElementById('k2'); root.addEventListener('click', onClick);
     document.getElementById('k2-q').addEventListener('input', function (e) { S.q = e.target.value; draw(); });

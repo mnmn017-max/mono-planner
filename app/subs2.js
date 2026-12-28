@@ -54,7 +54,7 @@
     return { k: 'ok', t: best >= 0 ? String(best) : '✓' };
   }
   function rows(D) {
-    var list = D.studs.map(function (s) { var d = D.dfBy[s.uid] || {}; return { uid: s.uid, name: s.name, g: d.dfGrade || gradeShort(s), df: !!(d.dfGrade && !d.dfOff) }; });
+    var list = D.studs.map(function (s) { var d = D.dfBy[s.uid] || {}; return { uid: s.uid, name: s.name, g: gradeShort({ grade: s.grade }) || '-', df: !!(d.dfGrade && !d.dfOff) }; });
     if (S.grade !== '전체') list = list.filter(function (s) { return s.g === S.grade; });
     return list.sort(function (a, b) { return a.name.localeCompare(b.name, 'ko'); });
   }
@@ -130,13 +130,13 @@
       var dfn = 0, wdn = 0, dft = 0, wdt = 0;
       var tds = DAYS.map(function (_, i) {
         var a = s.df ? dfCell(D, s.uid, i) : { k: 'none', t: '' }, b = wdCell(D, s.uid, i);
-        if (s.df && a.k !== 'off') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; }
-        if (b.k !== 'none' && !b.sched) { wdt++; if (b.k === 'ok') wdn++; }
+        if (s.df && a.k !== 'off' && a.k !== 'wait') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; }
+        if (b.k !== 'none' && !b.sched && b.k !== 'wait') { wdt++; if (b.k === 'ok') wdn++; }
         var cel = function (c) { return '<span class="s2-c ' + c.k + '">' + esc(c.t) + (c.sub ? '<i>' + esc(c.sub) + '</i>' : '') + '</span>'; };
         return '<td class="' + (i === ti ? 'td' : '') + '"><div class="s2-pair">' + cel(a) + cel(b) + '</div></td>';
       }).join('');
       return '<tr><td class="nm"><div>' + av(s.name, 26) + esc(s.name) + '<small>' + esc(s.g) + '</small></div></td>' + tds
-        + '<td class="s2-sum"><span><em style="font-style:normal;color:var(--ink3)">DF</em>' + (s.df ? dfn + '/' + dft : '—') + '</span><div class="b"><u style="width:' + (dft ? dfn / dft * 100 : 0) + '%;background:#2D6B4A"></u></div><span><em style="font-style:normal;color:var(--ink3)">단어</em>' + (wdt ? wdn + '/' + wdt : '—') + '</span><div class="b"><u style="width:' + (wdt ? wdn / wdt * 100 : 0) + '%;background:#B8892F"></u></div></td></tr>';
+        + '<td class="s2-sum"><span><em style="font-style:normal;color:var(--ink3)">DF</em>' + (s.df && dft ? dfn + '/' + dft : '—') + '</span><div class="b"><u style="width:' + (dft ? dfn / dft * 100 : 0) + '%;background:#2D6B4A"></u></div><span><em style="font-style:normal;color:var(--ink3)">단어</em>' + (wdt ? wdn + '/' + wdt : '—') + '</span><div class="b"><u style="width:' + (wdt ? wdn / wdt * 100 : 0) + '%;background:#B8892F"></u></div></td></tr>';
     }).join('');
     var kr = function (pct, lab, i, txt) { var c = [['#7FC49A', '#2D6B4A'], ['#EDD39C', '#B8892F'], ['#D7737A', '#7B1D1D']][i]; return '<div class="s2-kr">' + ring(pct, c[0], c[1], i) + '<div><span>' + lab + '</span><b>' + txt + '</b></div></div>'; };
     var mt = st.missToday.length ? st.missToday.slice(0, 8).map(function (m) { return '<div class="s2-mr">' + av(m.s.name, 30) + '<div class="x"><b>' + esc(m.s.name) + '</b><span>' + [m.df ? 'Daily Finale' : '', m.wd ? '단어 Test' : ''].filter(Boolean).join(' · ') + ' 아직 안 냄</span></div><button type="button" class="s2-go" data-s2="ping" data-v="' + esc(m.s.uid) + '">알림</button></div>'; }).join('') + (st.missToday.length > 8 ? '<div class="s2-empty">외 ' + (st.missToday.length - 8) + '명</div>' : '') : '<div class="s2-empty">' + (ti >= 0 ? '오늘 낼 것을 모두 냈어요 ✨' : '이 주에는 오늘이 없어요') + '</div>';
@@ -160,8 +160,8 @@
     var head = '<tr><th class="n">학생</th>' + D.dates.map(function (dt, i) { return '<th colspan="2">' + DAYS[i] + ' ' + (+dt.slice(5, 7)) + '/' + (+dt.slice(8)) + '</th>'; }).join('') + '<th>DF</th><th>단어</th></tr><tr><th></th>' + DAYS.map(function () { return '<th class="s">DF</th><th class="s">단어</th>'; }).join('') + '<th></th><th></th></tr>';
     var body = list.map(function (s) {
       var dfn = 0, dft = 0, wdn = 0, wdt = 0;
-      var tds = DAYS.map(function (_, i) { var a = s.df ? dfCell(D, s.uid, i) : { k: 'none', t: '' }, b = wdCell(D, s.uid, i); if (s.df && a.k !== 'off') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; } if (b.k !== 'none' && !b.sched) { wdt++; if (b.k === 'ok') wdn++; } var f = function (c) { return '<td class="' + c.k + '">' + esc(c.t) + (c.sub ? '<small>' + esc(c.sub) + '</small>' : '') + '</td>'; }; return f(a) + f(b); }).join('');
-      return '<tr><td class="n">' + esc(s.name) + ' <small>' + esc(s.g) + '</small></td>' + tds + '<td><b>' + (s.df ? dfn + '/' + dft : '—') + '</b></td><td><b>' + (wdt ? wdn + '/' + wdt : '—') + '</b></td></tr>';
+      var tds = DAYS.map(function (_, i) { var a = s.df ? dfCell(D, s.uid, i) : { k: 'none', t: '' }, b = wdCell(D, s.uid, i); if (s.df && a.k !== 'off' && a.k !== 'wait') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; } if (b.k !== 'none' && !b.sched && b.k !== 'wait') { wdt++; if (b.k === 'ok') wdn++; } var f = function (c) { return '<td class="' + c.k + '">' + esc(c.t) + (c.sub ? '<small>' + esc(c.sub) + '</small>' : '') + '</td>'; }; return f(a) + f(b); }).join('');
+      return '<tr><td class="n">' + esc(s.name) + ' <small>' + esc(s.g) + '</small></td>' + tds + '<td><b>' + (s.df && dft ? dfn + '/' + dft : '—') + '</b></td><td><b>' + (wdt ? wdn + '/' + wdt : '—') + '</b></td></tr>';
     }).join('');
     var w = window.open('', '_blank'); if (!w) { alert('팝업이 막혀 있어요. 팝업을 허용해 주세요.'); return; }
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>제출 현황 ' + S.week + '주차</title><style>@page{size:A4 landscape;margin:12mm}body{font-family:Pretendard,"Noto Sans KR",sans-serif;color:#1C1617}h1{font-size:18px;margin:0 0 2px}p{margin:0 0 10px;font-size:11px;color:#7A6060}table{width:100%;border-collapse:collapse;font-size:10.5px}th,td{border:1px solid #E5DDD5;padding:4px 3px;text-align:center}th{background:#F7F1EA}th.s{font-size:9px;color:#8E8486}td.n,th.n{text-align:left;white-space:nowrap}td small{display:block;font-size:8px}.ok{background:#E6F1EA;color:#2D6B4A}.late{background:#FBF0DA;color:#9A6A15}.miss{background:#FBE4E2;color:#C0353B}.wait{color:#A79C98}.off,.none{background:#FAF8F5}tr{page-break-inside:avoid}.ft{margin-top:8px;font-size:9.5px;color:#8E8486}</style></head><body>'

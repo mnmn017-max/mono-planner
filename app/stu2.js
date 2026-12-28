@@ -79,7 +79,7 @@
       '.u2-bal{font:700 30px/1 Inter,system-ui,sans-serif;letter-spacing:-.04em;color:var(--ink)}.u2-bal small{font-size:13px;color:var(--ink3);font-weight:600}',
       '.u2-pl{display:flex;align-items:center;gap:8px;font-size:12px;padding:7px 0;border-top:1px solid var(--line);color:var(--ink2)}.u2-pl b{margin-left:auto;font:700 12px Inter,system-ui,sans-serif}.u2-pl span:nth-child(2){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.u2-empty{font-size:12.5px;color:var(--ink3);padding:10px 2px}',
-      '.u2-back{display:none}',
+      '.u2-back{display:none}','.u2>*,.u2-g>*,.u2-main{min-width:0}','.u2-hd>div{min-width:0}',
       '@media(max-width:1200px){.u2-g{grid-template-columns:1fr 1fr}}',
       '@media(max-width:820px){.u2{grid-template-columns:1fr}.u2-list{position:static;max-height:none}.u2.has .u2-list{display:none}.u2:not(.has) .u2-main{display:none}.u2-back{display:inline-flex}.u2-g{grid-template-columns:1fr}.u2-dd{margin-left:0}}'
     ].join('\n');
@@ -172,7 +172,7 @@
     var grades = '<div class="u2-cd" style="grid-column:1/3"><div class="u2-ch">' + SVG(IC.chart) + '최근 성적' + (gr ? ' · ' + esc(gr.examName || '') : '') + '<span>' + (gr ? esc(gr.examDate || '') + (prev ? ' · 지난 시험 대비' : '') : '') + '</span></div>' + grh + '</div>';
     /* 상벌점 */
     var P = O.pts, grad = !!s.graduated;
-    var pts = '<div class="u2-cd"><div class="u2-ch">' + SVG(IC.star) + '상벌점</div><div style="display:flex;align-items:center;gap:14px"><div class="u2-bal">' + (grad ? 0 : P.plus - P.minus) + '<small>점</small></div><div style="font-size:11.5px;color:var(--ink3);line-height:1.5">상점 <b style="color:var(--green)">' + (grad ? 0 : P.plus) + '</b> · 벌점 <b style="color:var(--red)">' + (grad ? 0 : P.minus) + '</b></div></div>'
+    var pts = '<div class="u2-cd"><div class="u2-ch">' + SVG(IC.star) + '상벌점<span>' + (grad ? '졸업생 · 0으로 표시' : '순 ' + ((P.plus - P.minus) > 0 ? '+' : '') + (P.plus - P.minus) + '점') + '</span></div><div style="display:flex;align-items:flex-end;gap:22px"><div><div style="font-size:11px;color:var(--ink3);font-weight:700">상점</div><div class="u2-bal" style="color:var(--green)">' + (grad ? 0 : P.plus) + '<small>점</small></div></div><div><div style="font-size:11px;color:var(--ink3);font-weight:700">벌점</div><div class="u2-bal" style="color:var(--red)">' + (grad ? 0 : P.minus) + '<small>점</small></div></div></div>'
       + (P.recent.length ? P.recent.map(function (p) { var pl = p.type === 'plus'; return '<div class="u2-pl"><span class="u2-chip" style="background:' + (pl ? '#E3EFE7' : '#FBE5E3') + ';color:' + (pl ? 'var(--green)' : 'var(--red)') + '">' + (pl ? '상점' : p.type === 'minus' ? '벌점' : p.type === 'offset' ? '상쇄' : '사용') + '</span><span>' + esc(p.reason || '') + '</span><b style="color:' + (pl ? 'var(--green)' : 'var(--red)') + '">' + (pl ? '+' : '−') + (parseInt(p.points, 10) || 0) + '</b></div>'; }).join('') : '<div class="u2-empty">아직 기록이 없어요</div>') + '</div>';
     el.innerHTML = head + tabs + '<div class="u2-g">' + today + rings + bars + grades + pts + '</div>';
   }
