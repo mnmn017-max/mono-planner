@@ -202,6 +202,30 @@
       });
     }
   }
+  /* 새 '오늘' 화면(today2.js)이 쓰는 읽기용 창구 */
+  window.OGX = {
+    subs: [],
+    on: function (fn) { this.subs.push(fn); },
+    ready: function () { return !!O.reqsReady; },
+    groups: function () {
+      var td = today(), now = nowM(), g = { late: [], out: [], abs: [], next: [], gone: [], back: 0 };
+      if (!O.reqsReady) return g;
+      var absU = {};
+      O.reqs.forEach(function (r) { if (absOn(r, td)) { absU[r.studentUid] = 1; g.abs.push({ id: r.id, uid: r.studentUid, name: r.studentName || '', academy: r.academy || '', endDate: r.endDate || r.startDate || '' }); } });
+      occsOn(O.reqs, td).forEach(function (o) {
+        if (absU[o.r.studentUid]) return;
+        var st = occState(o, outRec(O.outs, o));
+        var x = { id: o.r.id, uid: o.r.studentUid, name: o.r.studentName || '', academy: o.r.academy || '', outS: o.outS, outE: o.outE, early: !!o.early, lateMin: st === 'late' ? now - toM(o.outE) : 0 };
+        if (st === 'late') g.late.push(x); else if (st === 'out' || st === 'due') g.out.push(x); else if (st === 'before') g.next.push(x); else if (st === 'gone') g.gone.push(x); else g.back++;
+      });
+      return g;
+    },
+    pending: function () {
+      return (O.reqs || []).filter(function (r) { return r.status === 'pending'; }).map(function (r) { return { id: r.id, uid: r.studentUid, name: r.studentName || '', kind: r.kind, academy: r.academy || '', desc: dc(r) }; });
+    },
+    ret: function (id) { var o = occsOn(O.reqs, today()).filter(function (x) { return x.r.id === id; })[0]; return o ? markReturn(o, 'teacher') : Promise.reject(new Error('오늘 일정을 찾지 못했어요')); },
+    review: function (id) { openReview(id); }
+  };
   // 학생현황 화면에 '오늘 외출·결석' 자리(og-status-host)가 생기는 순간 바로 그림 — 예전엔 1.5초를 고정으로 기다렸고,
   // 학생 목록이 늦게 오면 다음 30초 갱신까지 비어 있을 수 있었음
   function watchStatusHost() {
@@ -217,6 +241,7 @@
   function decorateCards() {
     if (!isStaff()) return;
     css(); statusCard();
+    (window.OGX.subs || []).forEach(function (fn) { try { fn(); } catch (e) { } });
     var occ = occsOn(O.reqs, today()), by = {};
     var td0 = today();
     O.reqs.forEach(function (r) { if (absOn(r, td0)) by[r.studentUid] = { st: 'abs', r: r }; });

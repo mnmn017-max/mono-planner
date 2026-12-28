@@ -17031,6 +17031,7 @@ function secApi(action, body){
   }).then(function(r){ return r.json().catch(function(){ return {error:'서버 응답을 읽지 못했어요'}; }).then(function(j){ if(!r.ok||j.error){ var e=new Error(j.error||('오류 '+r.status)); e.data=j; throw e; } return j; }); });
 }
 window.secApi = secApi;
+window.dfApi = function(a,b){ return dfApi(a,b); };
 function dfApi(action, body){
   if (!currentUser) return Promise.reject(new Error('로그인이 필요해요'));
   return currentUser.getIdToken().then(function(t){
