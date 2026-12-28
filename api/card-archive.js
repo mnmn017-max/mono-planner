@@ -17,6 +17,8 @@ module.exports = async function handler(req, res) {
   if (req.query && req.query.df) return require("../lib/df.js")(req, res);
   // 보안 서버 기능 (/api/sec → 여기로 연결): 자동 상점·벌점 상쇄 등 학생 기기가 직접 쓰면 안 되는 기록
   if (req.query && req.query.sec) return require("../lib/sec.js")(req, res);
+  // 순찰 알림 (/api/patrol → 여기로 연결): 무작위 순찰 시각·알림·놓침 처리
+  if (req.query && req.query.patrol) return require("../lib/patrol.js")(req, res);
   if (req.method !== "POST") return res.status(405).json({ error: "POST만 허용" });
   try { ensure(); } catch (e) { return res.status(500).json({ error: "서버 설정 오류: " + e.message }); }
   const h = req.headers["authorization"] || "";

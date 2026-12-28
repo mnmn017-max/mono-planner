@@ -57,6 +57,10 @@
     {
       "source": "/api/sec",
       "destination": "/api/card-archive?sec=1"
+    },
+    {
+      "source": "/api/patrol",
+      "destination": "/api/card-archive?patrol=1"
     }
   ]
 }

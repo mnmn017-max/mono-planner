@@ -346,6 +346,7 @@ onMessage(messaging, function(payload) {
 
   // 인앱 배너로도 항상 보여줌 (권한 여부와 무관하게, 화면 보고 있을 때 확실히 알 수 있도록)
   _showInAppNotifBanner(title, body);
+  try { if (payload.data && payload.data.type === 'patrol' && window.PT) window.PT.tick(); } catch(e){}
 
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
@@ -17032,6 +17033,12 @@ function secApi(action, body){
 }
 window.secApi = secApi;
 window.dfApi = function(a,b){ return dfApi(a,b); };
+window.ptApi = function(action, body){
+  if (!currentUser) return Promise.reject(new Error('로그인이 필요해요'));
+  return currentUser.getIdToken().then(function(t){
+    return fetch('/api/patrol',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},body:JSON.stringify(Object.assign({action:action},body||{}))});
+  }).then(function(r){ return r.json().catch(function(){ return {error:'서버 응답을 읽지 못했어요'}; }).then(function(j){ if(!r.ok||j.error){ var e=new Error(j.error||('오류 '+r.status)); e.data=j; throw e; } return j; }); });
+};
 function dfApi(action, body){
   if (!currentUser) return Promise.reject(new Error('로그인이 필요해요'));
   return currentUser.getIdToken().then(function(t){
