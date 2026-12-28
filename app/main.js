@@ -7327,7 +7327,9 @@ function _computeAllMinReqForExam(grade, admissionPlansDoc){
 // 그래야 올해 수능이 지나도 안내판이 계속 "지난 시험"만 보여주지 않고 자동으로
 // 다음 해로 넘어감.
 var CSAT_CONFIRMED_DATES = {
-  2026: '2026-11-19' // 2027학년도 대학수학능력시험
+  2026: '2026-11-19', // 2027학년도 대학수학능력시험
+  2027: '2027-11-18', // 2028학년도 (교육부 2025.6 발표)
+  2028: '2028-11-16'  // 2029학년도 (교육부 2026.8 발표)
 };
 function _getCsatDateForYear(year){
   if (CSAT_CONFIRMED_DATES[year]) return CSAT_CONFIRMED_DATES[year];
@@ -7350,18 +7352,35 @@ function _getUpcomingCsat(todayStr){
   return { dateStr: fallback, admissionYear: todayYear+2 };
 }
 
+/* 학년별 수능: 고n → 학년도(3월 시작) + (3-n)년 뒤 수능, 중n → + (6-n)년 뒤.
+   그 해 수능이 이미 지났거나(졸업 전 고3 등) N수·성인·선생님이면 다가오는 수능(고3 기준). */
+function _getCsatForGrade(grade, todayStr){
+  var up = _getUpcomingCsat(todayStr);
+  var g = String(grade||''), m, left = null;
+  if ((m = g.match(/고등학교\s*([1-3])|^고\s*([1-3])/))) left = 3 - (+(m[1]||m[2]));
+  else if ((m = g.match(/중학교\s*([1-3])|^중\s*([1-3])/))) left = 6 - (+(m[1]||m[2]));
+  if (left === null) return up;
+  var Y = parseInt(todayStr.substring(0,4),10), M = parseInt(todayStr.substring(5,7),10);
+  var target = (M >= 3 ? Y : Y-1) + left;
+  var dateStr = _getCsatDateForYear(target);
+  if (dateStr < todayStr) return up;
+  return { dateStr: dateStr, admissionYear: target+1 };
+}
+
 function _buildDdayBannerHtml(){
   var now = new Date();
   var kst = new Date(now.getTime() + (9*60 + now.getTimezoneOffset())*60000);
   var todayStr = kst.getFullYear()+'-'+String(kst.getMonth()+1).padStart(2,'0')+'-'+String(kst.getDate()).padStart(2,'0');
-  var upcoming = _getUpcomingCsat(todayStr);
+  var _p = (typeof currentProfile!=='undefined' && currentProfile) || {};
+  var upcoming = (_p.role==='student') ? _getCsatForGrade(_p.grade, todayStr) : _getUpcomingCsat(todayStr);
+  var _tentative = !CSAT_CONFIRMED_DATES[parseInt(upcoming.dateStr.substring(0,4),10)];
   var csat = new Date(upcoming.dateStr+'T00:00:00+09:00');
   var today0 = new Date(todayStr+'T00:00:00+09:00');
   var diffDays = Math.round((csat - today0) / (1000*60*60*24));
   var examLabel = upcoming.admissionYear+'학년도 대학수학능력시험';
   var dObj = new Date(upcoming.dateStr+'T00:00:00+09:00');
   var weekdayNames = ['일','월','화','수','목','금','토'];
-  var dateDisplay = dObj.getFullYear()+'년 '+(dObj.getMonth()+1)+'월 '+dObj.getDate()+'일 ('+weekdayNames[dObj.getDay()]+')';
+  var dateDisplay = dObj.getFullYear()+'년 '+(dObj.getMonth()+1)+'월 '+dObj.getDate()+'일 ('+weekdayNames[dObj.getDay()]+')' + (_tentative?' 예정':'');
 
   var dLabel, subLabel;
   if (diffDays > 0) { dLabel = 'D-'+diffDays; subLabel = examLabel+'까지'; }
