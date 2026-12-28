@@ -19,6 +19,10 @@ module.exports = async function handler(req, res) {
   if (req.query && req.query.sec) return require("../lib/sec.js")(req, res);
   // 순찰 알림 (/api/patrol → 여기로 연결): 무작위 순찰 시각·알림·놓침 처리
   if (req.query && req.query.patrol) return require("../lib/patrol.js")(req, res);
+  // 상벌점 자동 판정·설정 (/api/pts → 여기로 연결)
+  if (req.query && req.query.pts) return require("../lib/pts.js")(req, res);
+  // 등대매점 (/api/shop → 여기로 연결)
+  if (req.query && req.query.shop) return require("../lib/shop.js")(req, res);
   if (req.method !== "POST") return res.status(405).json({ error: "POST만 허용" });
   try { ensure(); } catch (e) { return res.status(500).json({ error: "서버 설정 오류: " + e.message }); }
   const h = req.headers["authorization"] || "";

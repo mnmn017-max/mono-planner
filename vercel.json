@@ -23,6 +23,14 @@
     {
       "path": "/api/notify-planner-nonsubmitters?slot=afternoon",
       "schedule": "30 4 * * *"
+    },
+    {
+      "path": "/api/card-archive?pts=1&job=daily",
+      "schedule": "20 15 * * *"
+    },
+    {
+      "path": "/api/card-archive?pts=1&job=planner",
+      "schedule": "5 6 * * *"
     }
   ],
   "headers": [
@@ -42,7 +50,8 @@
       "includeFiles": "node_modules/@sparticuz/chromium/bin/**"
     },
     "api/card-archive.js": {
-      "includeFiles": "wordtest.js"
+      "includeFiles": "wordtest.js",
+      "maxDuration": 60
     }
   },
   "rewrites": [
@@ -61,6 +70,14 @@
     {
       "source": "/api/patrol",
       "destination": "/api/card-archive?patrol=1"
+    },
+    {
+      "source": "/api/pts",
+      "destination": "/api/card-archive?pts=1"
+    },
+    {
+      "source": "/api/shop",
+      "destination": "/api/card-archive?shop=1"
     }
   ]
 }

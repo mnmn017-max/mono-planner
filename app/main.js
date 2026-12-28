@@ -9858,10 +9858,10 @@ function loadRewardData(){
   }).catch(function(){});
   // 점수 합산
   getDocs(query(collection(db,'points'),where('studentUid','==',currentUser.uid))).then(function(snap){
-    var plus=0,minus=0,offset=0;
+    var plus=0,minus=0,offset=0,spend=0;
     if (currentProfile && currentProfile.graduated===true) snap={docs:[]}; // 졸업생은 남은 상벌점 0점
-    snap.docs.forEach(function(d){var p=d.data();if(p.type==='plus')plus+=parseInt(p.points)||0;else if(p.type==='minus')minus+=parseInt(p.points)||0;else if(p.type==='offset')offset+=parseInt(p.points)||0;});
-    plus = Math.max(0, plus - offset); minus = Math.max(0, minus - offset);
+    snap.docs.forEach(function(d){var p=d.data();if(p.type==='plus')plus+=parseInt(p.points)||0;else if(p.type==='minus')minus+=parseInt(p.points)||0;else if(p.type==='offset')offset+=parseInt(p.points)||0;else if(p.type==='spend')spend+=parseInt(p.points)||0;});
+    plus = Math.max(0, plus - offset - spend); minus = Math.max(0, minus - offset); // 사용(등대매점·상쇄 비용)은 상점에서만 뺌
     var el=document.getElementById('points-summary');if(!el)return;
     var canOffset = plus > 0 && minus > 0;
     el.innerHTML='<div class="stat-grid" style="margin-bottom:12px"><div class="stat-card"><div class="stat-val" style="color:var(--burg)">'+plus+'점</div><div class="stat-lbl">누적 상점</div></div><div class="stat-card"><div class="stat-val" style="color:var(--red)">'+minus+'점</div><div class="stat-lbl">누적 벌점</div></div></div><div style="background:var(--gold-l);border:1px solid rgba(184,132,26,0.2);border-radius:10px;padding:10px 14px;margin-bottom:12px;text-align:center"><span style="font-size:14px;font-weight:700;color:var(--burg)">현재 점수: '+(plus-minus)+'점</span></div>'
@@ -10082,6 +10082,8 @@ function autoPlannerPenalty(){
   // 예외 날짜 처리 (소급 벌점 생성 방지)
   var SKIP_DATES=['2026-05-10','2026-05-11'];
   if(SKIP_DATES.indexOf(today)>=0) return;
+  // 새 상벌점 규정 시작 뒤에는 서버가 매일 15시에 모든 학생을 판정 (앱을 안 열어도 같은 기준)
+  if(today >= (window.__ptStart||'2027-01-04')) return;
 
   // 신규 계정: 가입 당일에는 플래너 미제출 벌점을 부여하지 않음
   if (currentProfile.createdAt) {
@@ -11435,14 +11437,15 @@ function buildTRewards(){
       // 3-1. 학생별 누적 상점/벌점 요약 카드
       var totalsByUid = {};
       points.forEach(function(p){
-        if (!totalsByUid[p.studentUid]) totalsByUid[p.studentUid] = {plus:0, minus:0, offset:0};
+        if (!totalsByUid[p.studentUid]) totalsByUid[p.studentUid] = {plus:0, minus:0, offset:0, spend:0};
         if (p.type === 'plus') totalsByUid[p.studentUid].plus += parseInt(p.points)||0;
         else if (p.type === 'minus') totalsByUid[p.studentUid].minus += parseInt(p.points)||0;
         else if (p.type === 'offset') totalsByUid[p.studentUid].offset += parseInt(p.points)||0;
+        else if (p.type === 'spend') totalsByUid[p.studentUid].spend += parseInt(p.points)||0;
       });
       var summaryRows = students.map(function(s){
-        var t = totalsByUid[s.uid] || {plus:0, minus:0, offset:0};
-        var plus = Math.max(0, t.plus - t.offset), minus = Math.max(0, t.minus - t.offset);
+        var t = totalsByUid[s.uid] || {plus:0, minus:0, offset:0, spend:0};
+        var plus = Math.max(0, t.plus - t.offset - t.spend), minus = Math.max(0, t.minus - t.offset);
         var net = plus - minus;
         return {uid:s.uid, name:s.name, plus:plus, minus:minus, net:net};
       }).sort(function(a,b){ return b.net - a.net; });
@@ -11646,16 +11649,17 @@ window.openStudentPointHistoryModal = function(uid, name){
         var at=a.createdAt?a.createdAt.toMillis():0, bt=b.createdAt?b.createdAt.toMillis():0;
         return bt-at;
       });
-    var plus=0, minus=0, offset=0;
+    var plus=0, minus=0, offset=0, offset2=0;
     _studentPointHistoryAll.forEach(function(p){
       if (p.type==='plus') plus+=parseInt(p.points)||0;
       else if (p.type==='minus') minus+=parseInt(p.points)||0;
       else if (p.type==='offset') offset+=parseInt(p.points)||0;
+      else if (p.type==='spend') offset2+=parseInt(p.points)||0;
     });
-    if (window._sphIsGrad) { plus=0; minus=0; offset=0; } // 졸업생: 기록은 보관, 남은 점수는 0점
+    if (window._sphIsGrad) { plus=0; minus=0; offset=0; offset2=0; } // 졸업생: 기록은 보관, 남은 점수는 0점
     document.getElementById('student-point-history-summary').innerHTML =
       (window._sphIsGrad ? '<div style="font-size:11px;color:#2F4B6E;background:#E8EEF6;border-radius:6px;padding:5px 8px;margin-bottom:6px;">🎓 졸업생 — 아래는 보관된 기록이고, 남은 상벌점은 0점이에요.</div>' : '')
-      + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 상점</span><span style="font-weight:700;color:var(--burg);">'+Math.max(0,plus-offset)+'점</span></div>'
+      + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 상점</span><span style="font-weight:700;color:var(--burg);">'+Math.max(0,plus-offset-offset2)+'점</span></div>'
       + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 벌점</span><span style="font-weight:700;color:var(--red);">'+Math.max(0,minus-offset)+'점</span></div>'
       + '<div style="display:flex;justify-content:space-between;padding-top:6px;border-top:1px solid var(--border2);"><span style="color:var(--tx3);">총 기록 건수</span><span style="font-weight:700;color:var(--tx1);">'+_studentPointHistoryAll.length+'건</span></div>';
     filterStudentPointHistory('all', true);
@@ -11700,16 +11704,17 @@ window.deleteStudentPointHistoryItem = function(id){
   deleteDoc(doc(db,'points',id)).then(function(){
     // 모달을 닫았다 다시 여는 것 없이, 이미 불러와둔 목록에서 바로 빼고 요약 숫자도 다시 계산
     _studentPointHistoryAll = _studentPointHistoryAll.filter(function(p){ return p.id !== id; });
-    var plus=0, minus=0, offset=0;
+    var plus=0, minus=0, offset=0, offset2=0;
     _studentPointHistoryAll.forEach(function(p){
       if (p.type==='plus') plus+=parseInt(p.points)||0;
       else if (p.type==='minus') minus+=parseInt(p.points)||0;
       else if (p.type==='offset') offset+=parseInt(p.points)||0;
+      else if (p.type==='spend') offset2+=parseInt(p.points)||0;
     });
-    if (window._sphIsGrad) { plus=0; minus=0; offset=0; } // 졸업생: 기록은 보관, 남은 점수는 0점
+    if (window._sphIsGrad) { plus=0; minus=0; offset=0; offset2=0; } // 졸업생: 기록은 보관, 남은 점수는 0점
     document.getElementById('student-point-history-summary').innerHTML =
       (window._sphIsGrad ? '<div style="font-size:11px;color:#2F4B6E;background:#E8EEF6;border-radius:6px;padding:5px 8px;margin-bottom:6px;">🎓 졸업생 — 아래는 보관된 기록이고, 남은 상벌점은 0점이에요.</div>' : '')
-      + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 상점</span><span style="font-weight:700;color:var(--burg);">'+Math.max(0,plus-offset)+'점</span></div>'
+      + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 상점</span><span style="font-weight:700;color:var(--burg);">'+Math.max(0,plus-offset-offset2)+'점</span></div>'
       + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 벌점</span><span style="font-weight:700;color:var(--red);">'+Math.max(0,minus-offset)+'점</span></div>'
       + '<div style="display:flex;justify-content:space-between;padding-top:6px;border-top:1px solid var(--border2);"><span style="color:var(--tx3);">총 기록 건수</span><span style="font-weight:700;color:var(--tx1);">'+_studentPointHistoryAll.length+'건</span></div>';
     filterStudentPointHistory(_studentPointHistoryFilter, true);
@@ -11730,17 +11735,15 @@ window.openOffsetPointsModal = function(uid, name){
   document.getElementById('offset-points-error').style.display = 'none';
   openModal('modal-offset-points');
 
-  getDocs(query(collection(db,'points'), where('studentUid','==',window._offsetTargetUid))).then(function(snap){
-    var plus=0, minus=0, offset=0;
-    snap.docs.forEach(function(d){var p=d.data();if(p.type==='plus')plus+=parseInt(p.points)||0;else if(p.type==='minus')minus+=parseInt(p.points)||0;else if(p.type==='offset')offset+=parseInt(p.points)||0;});
-    plus = Math.max(0, plus - offset); minus = Math.max(0, minus - offset); // 이미 상쇄한 만큼은 양쪽에서 미리 빼서, 남은 "실질" 잔액만 보여줌 (0 밑으로는 안 내려가게)
-    window._offsetAvailablePlus = plus;
-    window._offsetAvailableMinus = minus;
-    var maxUsable = Math.max(0, Math.min(plus, minus));
-    summaryEl.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">'+escapeHtml(window._offsetTargetName)+'님 누적 상점</span><span style="font-weight:700;color:var(--burg);">'+plus+'점</span></div>'
-      + '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">누적 벌점</span><span style="font-weight:700;color:var(--red);">'+minus+'점</span></div>'
-      + '<div style="display:flex;justify-content:space-between;padding-top:6px;border-top:1px solid var(--border2);"><span style="color:var(--tx3);">최대 상쇄 가능</span><span style="font-weight:700;color:var(--gold);">'+maxUsable+'점</span></div>';
-  }).catch(function(){ summaryEl.textContent = '불러오기 실패'; });
+  // 상쇄 비율·이번 달 한도는 서버가 계산 (새 규정: 벌점 1점에 상점 N점, 한 달 한도)
+  secApi('offsetInfo',{targetUid: window._offsetTargetUid}).then(function(r){
+    window._offsetInfo = r;
+    var row=function(k,v,c){ return '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="color:var(--tx3);">'+k+'</span><span style="font-weight:700;color:'+(c||'var(--tx1)')+';">'+v+'</span></div>'; };
+    summaryEl.innerHTML = row(escapeHtml(window._offsetTargetName)+'님 쓸 수 있는 상점', r.plus+'점', 'var(--burg)')
+      + row('남은 벌점', r.minus+'점', 'var(--red)')
+      + (r.newRule ? row('상쇄 비율', '벌점 1점 = 상점 '+r.ratio+'점') + row('이번 달 상쇄 한도', '벌점 '+r.cap+'점 중 '+r.used+'점 사용') : '')
+      + '<div style="display:flex;justify-content:space-between;padding-top:6px;border-top:1px solid var(--border2);"><span style="color:var(--tx3);">지금 상쇄할 수 있는 벌점</span><span style="font-weight:700;color:var(--gold);">'+r.max+'점'+(r.newRule&&r.max?' (상점 '+(r.max*r.ratio)+'점 사용)':'')+'</span></div>';
+  }).catch(function(e){ summaryEl.textContent = '불러오기 실패: '+e.message; });
 };
 
 window.submitOffsetPoints = function(){
@@ -11749,8 +11752,9 @@ window.submitOffsetPoints = function(){
   errEl.style.display = 'none';
 
   if (!amount || amount <= 0) { errEl.textContent = '상쇄할 점수를 입력해주세요'; errEl.style.display='block'; return; }
-  var maxUsable = Math.min(window._offsetAvailablePlus||0, window._offsetAvailableMinus||0);
-  if (amount > maxUsable) { errEl.textContent = '최대 '+maxUsable+'점까지만 상쇄할 수 있습니다 (보유 상점 또는 벌점 부족)'; errEl.style.display='block'; return; }
+  var oi = window._offsetInfo || {max:0, ratio:1};
+  if (amount > oi.max) { errEl.textContent = '지금은 벌점 '+oi.max+'점까지만 상쇄할 수 있어요'+(oi.newRule?' (상점 '+oi.ratio+'점으로 벌점 1점 · 이번 달 한도 '+oi.cap+'점)':''); errEl.style.display='block'; return; }
+  if (oi.newRule && oi.ratio > 1 && !confirm('상점 '+(amount*oi.ratio)+'점을 써서 벌점 '+amount+'점을 상쇄할까요?')) return;
 
   var uid = window._offsetTargetUid;
   var name = window._offsetTargetName;
@@ -11760,9 +11764,9 @@ window.submitOffsetPoints = function(){
   // 절대 건드리지 않고 그대로 두되, 화면에서 "누적 상점"과 "누적 벌점"을 계산할 때 이 offset 합계만큼
   // 양쪽에서 똑같이 빼서 보여준다 (순점수=상점-벌점은 항상 그대로 유지됨 - 상쇄는 기록 정리일 뿐 특혜가 아님).
   // 잔액 확인과 기록은 서버가 함 (동시에 여러 번 눌러도 보유 상점을 넘지 않음)
-  secApi('offset',{amount:amount, targetUid: uid}).then(function(){
+  secApi('offset',{amount:amount, targetUid: uid}).then(function(r){
     closeModal('modal-offset-points');
-    alert(escapeHtml(name)+'님의 상점 '+amount+'점으로 벌점 '+amount+'점을 상쇄했습니다.');
+    alert(name+'님의 상점 '+((r&&r.cost)||amount)+'점으로 벌점 '+amount+'점을 상쇄했습니다.');
     invalidateTeacherTabCache(3);
     if (currentProfile.role === 'student') { loadRewardsPage(); }
     if (document.getElementById('teacher-content')) { renderTeacher(3); }
@@ -13188,7 +13192,7 @@ window.steUpdate=function(todoId){
   var s=parseInt(document.getElementById('ste-s-'+todoId).value)||0;
   if(h>23||m>59||s>59){alert('올바른 시간을 입력해주세요.');return;}
   var timeStr=h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
-  updateDoc(doc(db,'todos',todoId),{studyTime:timeStr,timerStartAt:null,timerAccum:0,timerRunning:false,timerStartedAtMs:null,timerAccumMs:0}).then(function(){
+  updateDoc(doc(db,'todos',todoId),{studyTime:timeStr,studyEditedBy:currentUser.uid,timerStartAt:null,timerAccum:0,timerRunning:false,timerStartedAtMs:null,timerAccumMs:0}).then(function(){
     alert('수정 완료: '+timeStr);
     // 현재 표시 업데이트
     var cur=document.querySelector('[id="ste-h-'+todoId+'"]');

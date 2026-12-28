@@ -44,7 +44,7 @@ service cloud.firestore {
       // 계정 생성은 선생님 이상. 선생님은 마스터 계정을 만들 수 없음
       allow create: if isStaff() && request.resource.data.role in ['student', 'teacher', 'parent'];
       // 선생님: 다른 계정 정보 수정 가능하지만 role(권한)은 못 바꿈
-      allow update: if (isStaff() && keeps(['role']) && resource.data.role != 'master')
+      allow update: if (isStaff() && keeps(['role', 'shopAdmin']) && resource.data.role != 'master')
         // 본인: 프로필·앱 설정 항목만 (권한·아이디·지점·정지 여부는 못 바꿈)
         || (signedIn() && userId == uid() && onlyChanges([
               'name', 'school', 'grade', 'univ', 'dept', 'goal', 'univLogo',
@@ -58,8 +58,17 @@ service cloud.firestore {
     match /todos/{id} {
       // 다른 학생 공부 기록은 선생님만. 랭킹·TOP5는 서버(/api/sec)가 집계해서 줌
       allow read: if isStaff() || owns('uid') || (signedIn() && resource == null);
-      allow create: if isStaff() || willOwn('uid');
-      allow update: if isStaff() || (owns('uid') && willOwn('uid'));
+      // 순공 상점은 서버가 생성·완료 시각(서버 시각)으로 상한을 두고 계산 → 학생은 그 시각을 꾸밀 수 없음
+      //  - 만들 때 createdAt = 서버 시각, 이후 uid·date·createdAt 은 못 바꿈
+      //  - 완료 시각(completedAt)은 서버 시각으로만, 선생님 수정 표시(studyEditedBy)는 선생님만
+      allow create: if isStaff() || (willOwn('uid')
+                       && request.resource.data.createdAt == request.time
+                       && (!('completedAt' in request.resource.data) || request.resource.data.completedAt == request.time)
+                       && !('studyEditedBy' in request.resource.data));
+      allow update: if isStaff() || (owns('uid') && willOwn('uid')
+                       && keeps(['uid', 'date', 'createdAt', 'studyEditedBy'])
+                       && (!changed().hasAny(['completedAt']) || !('completedAt' in request.resource.data)
+                           || request.resource.data.completedAt == request.time));
       allow delete: if isStaff() || owns('uid');
     }
     match /planners/{id} {
@@ -87,9 +96,11 @@ service cloud.firestore {
     match /points/{id} {
       allow read: if isStaff() || owns('studentUid');
       // 상점(plus)·상쇄(offset)·사용(spend)은 선생님 또는 서버(/api/sec)만 기록.
-      // 학생 기기는 본인 '플래너 미제출' 자동 벌점(1점)만 기록할 수 있음
+      // 학생 기기는 본인 '플래너 미제출' 자동 벌점(1점)만 기록할 수 있음 — 새 규정 시작(2027-01-04 KST) 전까지만.
+      //   그 뒤로는 서버 예약 실행(lib/pts.js)이 매일 15시에 기록
       // 졸업생에게는 새 상벌점을 기록하지 않음 (기존 기록은 보관)
       allow create: if notGraduated(request.resource.data.studentUid) && (isStaff() || (willOwn('studentUid')
+                       && request.time < timestamp.value(1798988400000)
                        && request.resource.data.type == 'minus'
                        && request.resource.data.points == 1
                        && request.resource.data.reason is string
@@ -185,7 +196,10 @@ service cloud.firestore {
     }
     match /examReflections/{id} {
       allow read: if isStaff() || idIsMine(id) || owns('uid');
-      allow create, update: if isStaff() || (idIsMine(id) && willOwn('uid'));
+      // 작성 시각(서버 시각)으로 '시험 후 48시간 안 오답 성찰' 상점을 판정 → 시각은 서버 시각으로만
+      allow create, update: if isStaff() || (idIsMine(id) && willOwn('uid')
+                       && (!('reflectionAt' in request.resource.data) || (resource != null && request.resource.data.reflectionAt == resource.data.get('reflectionAt', null)) || request.resource.data.reflectionAt == request.time)
+                       && (!('strategyAt' in request.resource.data) || (resource != null && request.resource.data.strategyAt == resource.data.get('strategyAt', null)) || request.resource.data.strategyAt == request.time));
       allow delete: if isStaff();
     }
     match /serverTimeSync/{userId} {
@@ -264,9 +278,13 @@ service cloud.firestore {
       allow read: if isStaff() || owns('studentUid');
       allow create: if isStaff()
         || (willOwn('studentUid') && request.resource.data.returnedBy == 'student'
-            && id == request.resource.data.reqId + '_' + request.resource.data.date);
+            && id == request.resource.data.reqId + '_' + request.resource.data.date
+            && request.resource.data.returnedAt is number
+            && request.resource.data.returnedAt > request.time.toMillis() - 180000 && request.resource.data.returnedAt < request.time.toMillis() + 180000);
       allow update: if isStaff()
-        || (owns('studentUid') && onlyChanges(['returnedAt', 'returnedBy', 'returnedByName']) && request.resource.data.returnedBy == 'student');
+        || (owns('studentUid') && onlyChanges(['returnedAt', 'returnedBy', 'returnedByName']) && request.resource.data.returnedBy == 'student'
+            && request.resource.data.returnedAt is number
+            && request.resource.data.returnedAt > request.time.toMillis() - 180000 && request.resource.data.returnedAt < request.time.toMillis() + 180000);
       allow delete: if isStaff();
     }
 
@@ -304,6 +322,24 @@ service cloud.firestore {
         allow create: if isMember() && willOwn('senderUid');
       }
     }
+    // ---------- 상벌점 자동 판정 · 등대매점 (모두 서버 /api/pts · /api/shop 이 씀) ----------
+    match /pointConfig/{branch}  { allow read: if isMember(); allow write: if false; }  // 설정 저장은 서버(마스터 확인 후)
+    match /pointStats/{uid0}     { allow read: if isStaff() || (signedIn() && uid0 == uid()); allow write: if false; }
+    match /pointAlerts/{id}      { allow read: if isStaff(); allow update: if isStaff() && onlyChanges(['done', 'doneBy', 'doneByName', 'doneAt', 'memo']); allow create, delete: if false; }
+    match /pointJobs/{id}        { allow read: if isStaff(); allow write: if false; }
+    match /pointSecret/{id}      { allow read, write: if false; }   // 행운의 날 — 학생·선생님은 미리 볼 수 없음(서버만 씀)
+    match /pointLocks/{id}       { allow read, write: if false; }
+    match /shopItems/{id}        { allow read: if isMember(); allow write: if false; }
+    match /shopConfig/{branch}   { allow read: if isMember(); allow write: if false; }
+    match /shopOrders/{id}       { allow read: if isStaff() || owns('studentUid'); allow write: if false; }
+    // 찜(목표 상품): 본인 문서의 상품 번호 목록만
+    match /shopWish/{uid0} {
+      allow read: if isStaff() || (signedIn() && uid0 == uid());
+      allow create, update: if signedIn() && uid0 == uid() && request.resource.data.keys().hasOnly(['ids', 'at'])
+                            && request.resource.data.ids is list && request.resource.data.ids.size() <= 30;
+      allow delete: if signedIn() && uid0 == uid();
+    }
+
     // 채팅 알림: 보내는 사람이 받는 사람 함에 넣고, 받는 사람만 읽음
     match /chatNotifs/{ownerUid} {
       allow read: if signedIn() && ownerUid == uid();
