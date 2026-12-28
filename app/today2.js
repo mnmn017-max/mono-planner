@@ -247,10 +247,10 @@
     g.late.forEach(function (x) { q.push({ lv: 'late', name: x.name, title: x.name + ' 학생이 ' + x.lateMin + '분째 안 왔어요', meta: x.academy + ' · ' + x.outE + ' 복귀 예정이었어요', acts: [['ret', x.id, '복귀 처리', 'pri', 'door'], ['rev', x.id, '자세히 보기', '', 'eye']] }); });
     pend.forEach(function (x) { q.push({ lv: 'appr', name: x.name, title: x.name + ' · ' + (x.kind === 'absent' ? '결석 신청' : x.kind === 'regular' ? '학원 일정 신청' : '외출 신청'), meta: x.academy + (x.desc ? ' · ' + x.desc : ''), acts: [['rev', x.id, '검토하기', 'dk', 'check']] }); });
     var cb = commentBadge(); if (cb) q.push({ lv: 'reply', title: '코멘트 답장 ' + cb + '건', meta: '학생이 코멘트에 답장했어요', acts: [['tab', 15, '답장 보기', 'dk', 'reply']] });
-    if (D.df.miss.length) q.push({ lv: 'df', title: 'Daily Finale 오늘 미제출 ' + D.df.miss.length + '명', meta: names(D.df.miss, by), acts: [['tab', 16, '제출 보기', '', 'book']] });
-    if (D.word.re.length) q.push({ lv: 'word', title: '단어 재시험 대기 ' + D.word.re.length + '명', meta: names(D.word.re, by), acts: [['tab', 14, '보기', '', 'abc']] });
     var noPlan = D.students.filter(function (s) { return !D.planned[s.uid] && !isAbs(g, s.uid); }).map(function (s) { return s.uid; });
-    if (noPlan.length) q.push({ lv: 'plan', title: '오늘 플래너 미제출 ' + noPlan.length + '명', meta: names(noPlan, by), acts: [['tab', 1, '플래너 보기', '', 'doc']] });
+    if (noPlan.length) q.push({ lv: 'plan', title: '오늘 플래너 아직 안 낸 학생 ' + noPlan.length + '명', meta: names(noPlan, by), acts: [['tab', 1, '플래너 보기', '', 'doc']] });
+    if (D.df.miss.length) q.push({ lv: 'df', title: 'Daily Finale 오늘 아직 안 낸 학생 ' + D.df.miss.length + '명', meta: names(D.df.miss, by), acts: [['tab', 16, '제출 보기', '', 'book']] });
+    if (D.word.re.length) q.push({ lv: 'word', title: '단어 재시험 대기 ' + D.word.re.length + '명', meta: names(D.word.re, by), acts: [['tab', 14, '보기', '', 'abc']] });
     return q;
   }
   function isAbs(g, uid) { return g.abs.some(function (x) { return x.uid === uid; }); }
