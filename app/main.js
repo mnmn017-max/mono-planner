@@ -17115,7 +17115,13 @@ function dfHomeRender(){
       +'<div class="dfh-s">'+(today.status==='none'?'책을 다 풀었으면 Day QR을 찍거나 여기서 제출해요':today.status==='submitted'?'틀린 문항에 오류 코드와 근거 줄을 넣어야 끝나요':'오늘 '+today.score+'/'+today.total+' · 교정까지 마쳤어요')+'</div>';
     btn='<button type="button" class="dfh-go '+(today.status==='corrected'?'dfh-go-off':'')+'" onclick="dfOpen(\''+h.grade+'\','+h.week+','+h.dIdx+')"><span>'+lab+'</span>'+hv2Ico('chev',14,null,2.6)+'</button>';
   }
-  pin.innerHTML='<div class="dfh"><div class="dfh-top"><span class="dfh-badge">DAILY FINALE 독서 · '+dfE(h.grade)+'</span><div class="dfh-strip">'+strip+'</div></div><div class="dfh-row"><div class="dfh-tx">'+tx+'</div>'+btn+'</div>'+(h.returnWeek?'<div class="dfh-ret">복귀 주예요 · 시험 수고했어요! 이번 주는 새 지문을 줄이고 처방 복습 위주로 가요</div>':'')+extra+dfHomeRx(h)+'</div>';
+  pin.innerHTML='<div class="dfh"><div class="dfh-top"><span class="dfh-badge">DAILY FINALE 독서 · '+dfE(h.grade)+'</span><div class="dfh-strip">'+strip+'</div></div><div class="dfh-row"><div class="dfh-tx">'+tx+'</div>'+btn+'</div>'+dfMissedHtml(h)+(h.returnWeek?'<div class="dfh-ret">복귀 주예요 · 시험 수고했어요! 이번 주는 새 지문을 줄이고 처방 복습 위주로 가요</div>':'')+extra+dfHomeRx(h)+'</div>';
+}
+function dfMissedHtml(h){
+  var ms=(h&&h.missed)||[]; if(!ms.length) return '';
+  return '<div class="dfh-miss"><div class="dfh-mt">밀린 과제 <em>'+ms.length+'</em><span>지금 내도 돼요 · 기록에 \'늦음\'으로 남아요</span></div><div class="dfh-ml">'
+    +ms.map(function(m){ return '<button type="button" class="dfh-mi" onclick="dfOpen(\''+dfE(h.grade)+'\','+Number(m.week)+','+Number(m.dIdx)+')"><b>'+Number(m.week)+'주차 '+dfE(m.day)+'</b><span>'+dfE(String(m.date).slice(5).replace('-','/'))+' · '+Number(m.qcount)+'문항</span></button>'; }).join('')
+    +'</div></div>';
 }
 function dfHomeLoad(){
   if (!currentProfile || currentProfile.role!=='student') return;
