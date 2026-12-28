@@ -45,6 +45,7 @@
     var list = D.w[uid + '|' + D.dates[i]] || [], date = D.dates[i], td = D.today;
     var main = list.filter(function (a) { return a.kind !== 'retest'; }), re = list.filter(function (a) { return a.kind === 'retest'; });
     if (!main.length && !re.length) return { k: 'none', t: '' };
+    if (date > td) return { k: 'off', t: '예정', sched: 1 };
     var all = main.length ? main : re;
     var passed = all.filter(function (a) { return a.status === 'passed'; }), failed = all.filter(function (a) { return a.status === 'failed'; }), open = all.filter(function (a) { return a.status === 'assigned'; });
     var best = all.reduce(function (m, a) { return a.bestScore != null ? Math.max(m, a.bestScore) : m; }, -1);
@@ -62,7 +63,7 @@
     list.forEach(function (s) {
       DAYS.forEach(function (_, i) {
         if (s.df) { var c = dfCell(D, s.uid, i); if (c.k !== 'off' && c.k !== 'wait') { dfN++; if (c.k === 'ok' || c.k === 'late') dfD++; } var x = ((D.j.subs || {})[s.uid] || {})[DAYS[i]]; if (x && x.total) { dfSum += x.score / x.total * 5; dfCnt++; } }
-        var w = wdCell(D, s.uid, i); if (w.k !== 'none' && w.k !== 'wait') { wN++; if (w.k === 'ok') wP++; } if (w.sub === '재시험') retest.push(s);
+        var w = wdCell(D, s.uid, i); if (w.k !== 'none' && w.k !== 'wait' && !w.sched) { wN++; if (w.k === 'ok') wP++; } if (w.sub === '재시험') retest.push(s);
       });
       var ti = D.dates.indexOf(D.today);
       if (ti >= 0) { var a = s.df && dfCell(D, s.uid, ti).k === 'wait', b = wdCell(D, s.uid, ti).k === 'wait'; if (a || b) missToday.push({ s: s, df: a, wd: b }); }
@@ -109,7 +110,7 @@
       '.s2-pair{display:flex;justify-content:center;gap:4px}',
       '.s2-c{width:42px;height:30px;border-radius:8px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px/1 Inter,system-ui,sans-serif}',
       '.s2-c i{font-style:normal;font:700 8.5px/1 system-ui,sans-serif;margin-top:2px}',
-      '.s2-c.ok{background:#E6F1EA;color:#2D6B4A}.s2-c.late{background:#FBF0DA;color:#9A6A15}.s2-c.miss{background:#FBE4E2;color:#C0353B}.s2-c.wait{background:#F3EFEA;color:#A79C98;font-size:10.5px}.s2-c.off,.s2-c.none{background:repeating-linear-gradient(135deg,#F6F2ED 0 4px,#FBF9F6 4px 8px)}',
+      '.s2-c.ok{background:#E6F1EA;color:#2D6B4A}.s2-c.late{background:#FBF0DA;color:#9A6A15}.s2-c.miss{background:#FBE4E2;color:#C0353B}.s2-c.wait{background:#F3EFEA;color:#A79C98;font-size:10.5px}.s2-c.off{color:#B8AEA8;font-size:10px}.s2-c.off,.s2-c.none{background:repeating-linear-gradient(135deg,#F6F2ED 0 4px,#FBF9F6 4px 8px)}',
       '.s2-sum{width:104px;padding-right:14px!important}.s2-sum span{font:700 11px Inter,system-ui,sans-serif;display:flex;justify-content:space-between;margin-bottom:3px;color:var(--ink2)}.s2-sum .b{height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin-bottom:5px}.s2-sum .b u{display:block;height:100%}',
       '.s2-side .cd{background:#fff;border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:14px}',
       '.s2-side .ch{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:800;margin-bottom:8px;color:var(--ink)}.s2-side .ch svg{color:var(--gold)}.s2-side .ch span{margin-left:auto;font-size:11px;color:var(--ink3);font-weight:600}',
@@ -130,7 +131,7 @@
       var tds = DAYS.map(function (_, i) {
         var a = s.df ? dfCell(D, s.uid, i) : { k: 'none', t: '' }, b = wdCell(D, s.uid, i);
         if (s.df && a.k !== 'off') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; }
-        if (b.k !== 'none') { wdt++; if (b.k === 'ok') wdn++; }
+        if (b.k !== 'none' && !b.sched) { wdt++; if (b.k === 'ok') wdn++; }
         var cel = function (c) { return '<span class="s2-c ' + c.k + '">' + esc(c.t) + (c.sub ? '<i>' + esc(c.sub) + '</i>' : '') + '</span>'; };
         return '<td class="' + (i === ti ? 'td' : '') + '"><div class="s2-pair">' + cel(a) + cel(b) + '</div></td>';
       }).join('');
@@ -159,7 +160,7 @@
     var head = '<tr><th class="n">학생</th>' + D.dates.map(function (dt, i) { return '<th colspan="2">' + DAYS[i] + ' ' + (+dt.slice(5, 7)) + '/' + (+dt.slice(8)) + '</th>'; }).join('') + '<th>DF</th><th>단어</th></tr><tr><th></th>' + DAYS.map(function () { return '<th class="s">DF</th><th class="s">단어</th>'; }).join('') + '<th></th><th></th></tr>';
     var body = list.map(function (s) {
       var dfn = 0, dft = 0, wdn = 0, wdt = 0;
-      var tds = DAYS.map(function (_, i) { var a = s.df ? dfCell(D, s.uid, i) : { k: 'none', t: '' }, b = wdCell(D, s.uid, i); if (s.df && a.k !== 'off') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; } if (b.k !== 'none') { wdt++; if (b.k === 'ok') wdn++; } var f = function (c) { return '<td class="' + c.k + '">' + esc(c.t) + (c.sub ? '<small>' + esc(c.sub) + '</small>' : '') + '</td>'; }; return f(a) + f(b); }).join('');
+      var tds = DAYS.map(function (_, i) { var a = s.df ? dfCell(D, s.uid, i) : { k: 'none', t: '' }, b = wdCell(D, s.uid, i); if (s.df && a.k !== 'off') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; } if (b.k !== 'none' && !b.sched) { wdt++; if (b.k === 'ok') wdn++; } var f = function (c) { return '<td class="' + c.k + '">' + esc(c.t) + (c.sub ? '<small>' + esc(c.sub) + '</small>' : '') + '</td>'; }; return f(a) + f(b); }).join('');
       return '<tr><td class="n">' + esc(s.name) + ' <small>' + esc(s.g) + '</small></td>' + tds + '<td><b>' + (s.df ? dfn + '/' + dft : '—') + '</b></td><td><b>' + (wdt ? wdn + '/' + wdt : '—') + '</b></td></tr>';
     }).join('');
     var w = window.open('', '_blank'); if (!w) { alert('팝업이 막혀 있어요. 팝업을 허용해 주세요.'); return; }
