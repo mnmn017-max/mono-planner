@@ -249,7 +249,7 @@
     var cb = commentBadge(); if (cb) q.push({ lv: 'reply', title: '코멘트 답장 ' + cb + '건', meta: '학생이 코멘트에 답장했어요', acts: [['tab', 15, '답장 보기', 'dk', 'reply']] });
     var noPlan = D.students.filter(function (s) { return !D.planned[s.uid] && !isAbs(g, s.uid); }).map(function (s) { return s.uid; });
     if (noPlan.length) q.push({ lv: 'plan', title: '오늘 플래너 아직 안 낸 학생 ' + noPlan.length + '명', meta: names(noPlan, by), acts: [['tab', 1, '플래너 보기', '', 'doc']] });
-    if (D.df.miss.length) q.push({ lv: 'df', title: 'Daily Finale 오늘 아직 안 낸 학생 ' + D.df.miss.length + '명', meta: names(D.df.miss, by), acts: [['tab', 16, '제출 보기', '', 'book']] });
+    if (D.df.miss.length) q.push({ lv: 'df', title: 'Daily Finale 오늘 아직 안 낸 학생 ' + D.df.miss.length + '명', meta: names(D.df.miss, by), acts: [['tab', 20, '제출 현황', '', 'book']] });
     if (D.word.re.length) q.push({ lv: 'word', title: '단어 재시험 대기 ' + D.word.re.length + '명', meta: names(D.word.re, by), acts: [['tab', 14, '보기', '', 'abc']] });
     return q;
   }
@@ -285,7 +285,7 @@
       + '<div class="t2-nw">' + nw + '</div></div></section>';
     /* 골드 링 */
     var GC = [['#7FC49A', '#2D6B4A'], ['#D7737A', '#7B1D1D'], ['#EDD39C', '#B8892F']];
-    var rs = [['플래너', Object.keys(D.planned).filter(function (u) { return by[u]; }).length, N, 1], ['Daily Finale', D.df.done, D.df.total, 16], ['단어 Test', D.word.done, D.word.total, 14]];
+    var rs = [['플래너', Object.keys(D.planned).filter(function (u) { return by[u]; }).length, N, 1], ['Daily Finale', D.df.done, D.df.total, 20], ['단어 Test', D.word.done, D.word.total, 20]];
     var rings = '<section class="t2-rings" aria-label="오늘 제출"><div class="t2-att"><div class="a">오늘 시작</div><div class="b">' + started.length + '<small>/' + N + '</small></div><div class="c">' + (g.abs.length ? '결석 ' + g.abs.length : '결석 0') + ' · 외출 ' + (g.out.length + g.late.length) + '</div></div><div class="t2-rs">'
       + rs.map(function (x, i) { return '<button type="button" class="t2-r" data-t2="tab" data-v="' + x[3] + '" title="' + x[0] + ' 보기"><div class="w">' + ring(x[1], x[2], GC[i][0], GC[i][1], i) + '<div class="v"><div><b>' + x[1] + '</b><small>/ ' + x[2] + '</small></div></div></div><span>' + x[0] + '</span></button>'; }).join('') + '</div></section>';
     /* 하루 시간 축 */
