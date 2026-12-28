@@ -195,6 +195,13 @@
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } });
   }
 
+  /* 소통 › 모아보기(talk2.js)에서 학부모 대화를 바로 열 때 */
+  window.PCX = {
+    open: function (pid) {
+      window.teacherTab(4);
+      (function w(n) { var b = document.querySelector('.pc-switch [data-pc="parent"]'); if (b) { b.click(); (function w2(m) { if (document.getElementById('pc-th')) openThread(pid); else if (m < 40) setTimeout(function () { w2(m + 1); }, 100); })(0); } else if (n < 60) setTimeout(function () { w(n + 1); }, 100); })(0);
+    }
+  };
   function hook() {
     if (!window.renderTeacher || !window.sendNotice || !window.openModal || window.renderTeacher._pc) return false;
     var _rt = window.renderTeacher;
