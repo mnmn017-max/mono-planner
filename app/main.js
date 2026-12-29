@@ -17588,8 +17588,17 @@ window.dftSub=function(id){
       +(x.structure?'<div class="dft-ml">구조 정리 '+x.structure.correct+'/'+x.structure.total+'</div><div>'+Object.keys(x.structure.detail||{}).map(function(k){ var d=x.structure.detail[k]; return k+'문단 '+dfE(d.pick||'-')+(d.ok?'':' (정답 '+dfE((d.accept||[]).join('/'))+')'); }).join(' · ')+'</div>':'')
       +((x.corrections||[]).length?'<div class="dft-ml">교정</div>'+x.corrections.map(function(c){ return '<div>'+c.no+'번 '+dfE(c.code||'-')+' · 근거 줄 '+(c.lines||[]).join(',')+(c.evidenceOk?' ✓':' (정답 '+(c.evidence||[]).join(',')+')')+'</div>'; }).join(''):'')
       +(x.wrongRule?'<div class="dft-ml">핵심 오답 '+x.wrongRule.no+'번</div><div>'+dfE(x.wrongRule.text)+'</div>':'')
+      +'<div class="dft-unsub"><span>다른 주차·요일 칸에 잘못 냈다면 이 제출을 취소하세요. 학생이 그 칸에 다시 낼 수 있어요.</span><button type="button" id="dft-unsub-btn">제출 취소</button></div>'
       +'</div></div>';
     m.innerHTML=h; m.onclick=function(e){ if(e.target===m) m.remove(); };
+    var ub=document.getElementById('dft-unsub-btn');
+    if(ub) ub.onclick=function(){
+      var what=(x.week?Number(String(x.week).slice(1))+'주차 ':'')+(x.day?x.day+'요일 ':'')+'제출';
+      if(!confirm(dfE(x.name)+' 학생의 '+what+'('+x.score+'/'+x.total+')을 취소할까요?\n취소하면 그 칸은 미제출이 되고, 학생이 다시 낼 수 있어요.')) return;
+      ub.disabled=true; ub.textContent='취소하는 중…';
+      dfApi('unsubmit',{id:x.id}).then(function(){ m.remove(); dfToast('제출을 취소했어요'); try{ dftLoad(); }catch(e){} try{ if(window.S2X&&S2X.reload) S2X.reload(); }catch(e){} })
+        .catch(function(e){ ub.disabled=false; ub.textContent='제출 취소'; dfToast(e.message); });
+    };
   }).catch(function(e){ dfToast(e.message); });
 };
 
