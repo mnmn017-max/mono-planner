@@ -49,7 +49,7 @@
     if (x && x.brk) return { k: 'pre', t: '—', sub: '휴식' };
     if (x && x.pre) x = null;
     if (!x && D.startOf && D.startOf[uid] && date < D.startOf[uid]) return { k: 'pre', t: '—', sub: '시작 전' };
-    if (x) return { k: x.status === 'corrected' ? 'ok' : 'late', t: x.score + '/' + x.total, sub: x.status === 'corrected' ? '' : '교정 전' };
+    if (x) return { k: x.status === 'corrected' ? 'ok' : 'late', t: x.score + '/' + x.total, sub: x.status === 'corrected' ? '' : '교정 전', id: x.id };
     if (date > td) return { k: 'off', t: '' };
     if (date === td) return { k: 'wait', t: '아직' };
     return { k: 'miss', t: '✕' };
@@ -121,6 +121,7 @@
       '.s2-mx td{padding:6px 3px;border-bottom:1px solid #F3EEE8;text-align:center}.s2-mx td.td{background:#FFFAF0}',
       '.s2-mx td.nm{text-align:left;padding-left:16px;white-space:nowrap}.s2-mx td.nm div{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:800;color:var(--ink)}.s2-mx td.nm small{font-size:10.5px;color:var(--ink3);font-weight:700}',
       '.s2-pair{display:flex;justify-content:center;gap:4px}',
+      '.s2-btnc{border:0;font:inherit;cursor:pointer}.s2-btnc:hover{box-shadow:0 0 0 1.5px rgba(123,29,29,.35) inset}',
       '.s2-c{width:42px;height:30px;border-radius:8px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px/1 Inter,system-ui,sans-serif}',
       '.s2-c i{font-style:normal;font:700 8.5px/1 system-ui,sans-serif;margin-top:2px}',
       '.s2-c.ok{background:#E6F1EA;color:#2D6B4A}.s2-c.late{background:#FBF0DA;color:#9A6A15}.s2-c.miss{background:#FBE4E2;color:#C0353B}.s2-c.wait{background:#F3EFEA;color:#A79C98;font-size:10.5px}.s2-c.pre{background:repeating-linear-gradient(135deg,#F6F2ED 0 4px,#FBF8F4 4px 8px);color:#B8AEA8;font-size:11px}.s2-c.off{color:#B8AEA8;font-size:10px}.s2-c.off,.s2-c.none{background:repeating-linear-gradient(135deg,#F6F2ED 0 4px,#FBF9F6 4px 8px)}',
@@ -145,7 +146,7 @@
         var a = s.df ? dfCell(D, s.uid, i) : { k: 'none', t: '' }, b = wdCell(D, s.uid, i);
         if (s.df && a.k !== 'off' && a.k !== 'wait' && a.k !== 'pre') { dft++; if (a.k === 'ok' || a.k === 'late') dfn++; }
         if (b.k !== 'none' && !b.sched && b.k !== 'wait') { wdt++; if (b.k === 'ok') wdn++; }
-        var cel = function (c) { return '<span class="s2-c ' + c.k + '">' + esc(c.t) + (c.sub ? '<i>' + esc(c.sub) + '</i>' : '') + '</span>'; };
+        var cel = function (c) { var inner = esc(c.t) + (c.sub ? '<i>' + esc(c.sub) + '</i>' : ''); return c.id ? '<button type="button" class="s2-c ' + c.k + ' s2-btnc" data-s2="sub" data-v="' + esc(c.id) + '" title="제출 자세히 · 제출 취소">' + inner + '</button>' : '<span class="s2-c ' + c.k + '">' + inner + '</span>'; };
         return '<td class="' + (i === ti ? 'td' : '') + '"><div class="s2-pair">' + cel(a) + cel(b) + '</div></td>';
       }).join('');
       return '<tr><td class="nm"><div>' + av(s.name, 26) + esc(s.name) + '<small>' + esc(s.g) + '</small></div></td>' + tds
@@ -190,7 +191,9 @@
     else if (a === 'ping') ping([v]);
     else if (a === 'pingall') ping((S.last.st.missToday || []).map(function (m) { return m.s.uid; }));
     else if (a === 'tab') window.teacherTab(+v);
+    else if (a === 'sub' && window.dftSub) window.dftSub(v);
   }
+  window.S2X = { reload: function () { mountLoad(); } };
   function mountLoad() {
     var el = document.getElementById('s2'); if (!el) return;
     if (!S.data) el.innerHTML = '<div class="s2-empty">제출 현황을 불러오는 중…</div>'; else el.style.opacity = '.6';
