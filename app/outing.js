@@ -650,7 +650,7 @@
       + '<div class="og-row"><div><label class="og-lab" for="oga-s">첫날</label><input type="date" class="og-in" id="oga-s" value="' + td + '"></div><div><label class="og-lab" for="oga-e">마지막 날</label><input type="date" class="og-in" id="oga-e" value="' + td + '"></div></div>'
       + '<div><label class="og-lab" for="oga-m">메모 (선택)</label><input class="og-in" id="oga-m" maxlength="80" placeholder="예: 어머님께 전화로 연락받음, 감기 몸살" style="font-weight:500;font-size:14px"></div>'
       + '<div id="oga-err" style="color:var(--red);font-size:12.5px;min-height:16px"></div></div>'
-      + '<div class="og-mf"><div class="note">결석한 날은 그날 외출 알림·미복귀 알림이 가지 않고, 과제 미제출 같은 자동 벌점도 빠져요</div><button class="og-btn" data-og-close>닫기</button><button class="og-btn pri" id="oga-go">결석 처리</button></div>';
+      + '<div class="og-mf"><div class="note">결석한 날은 외출·미복귀 알림이 가지 않고, 그날 과제 미제출 같은 자동 벌점도 빠져요(이미 붙은 것도 지워요)</div><button class="og-btn" data-og-close>닫기</button><button class="og-btn pri" id="oga-go">결석 처리</button></div>';
     modal(html, function (ov) {
       var $ = function (id) { return ov.querySelector('#' + id); }, why = ABS_WHY[0];
       ov.querySelectorAll('#oga-why button').forEach(function (b) { b.onclick = function () { why = b.getAttribute('data-w'); ov.querySelectorAll('#oga-why button').forEach(function (x) { x.classList.toggle('on', x === b); }); $('oga-etc').style.display = why === '기타' ? '' : 'none'; }; });
@@ -664,10 +664,23 @@
         var btn = this; btn.disabled = true;
         var data = { kind: 'absent', academy: w, subject: memo, slots: [], startDate: a, endDate: e, date: null, travelMin: 0, reason: w + (memo ? ' · ' + memo : '') + ' (선생님 결석 처리)' };
         submitStaff(data, null, { studentUid: s.uid, studentName: s.name || '', studentGrade: s.grade || '' })
-          .then(function () { closeModal(); toast('결석으로 처리했어요'); })
+          .then(function () { return clearAutoPen(s.uid, a, e); })
+          .then(function (n) { closeModal(); toast(n ? '결석으로 처리했어요 · 그날 자동 벌점 ' + n + '건도 지웠어요' : '결석으로 처리했어요'); })
           .catch(function (x) { btn.disabled = false; err.textContent = (x && x.message) || String(x); });
       };
     });
+  }
+  /* 결석으로 처리한 날에 이미 붙은 자동 벌점(과제 미제출 등)은 지움 — 선생님이 직접 준 벌점은 그대로 */
+  function clearAutoPen(uid, a, e) {
+    var f = F();
+    return f.getDocs(f.query(f.collection(f.db, 'points'), f.where('studentUid', '==', uid))).then(function (sn) {
+      var del = sn.docs.filter(function (d) {
+        var x = d.data(); if (x.type !== 'minus') return false;
+        var day = x.autoPen ? x.pday : (/^플래너 미제출 \((\d{4}-\d\d-\d\d)\) \(자동\)$/.exec(x.reason || '') || [])[1];
+        return day && day >= a && day <= e;
+      });
+      return Promise.all(del.map(function (d) { return f.deleteDoc(d.ref); })).then(function () { return del.length; });
+    }).catch(function () { return 0; });
   }
   /* 선생님 대신 등록 → 바로 승인 */
   function submitStaff(data, prev, opts) {
