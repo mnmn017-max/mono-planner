@@ -224,7 +224,8 @@
       return (O.reqs || []).filter(function (r) { return r.status === 'pending'; }).map(function (r) { return { id: r.id, uid: r.studentUid, name: r.studentName || '', kind: r.kind, academy: r.academy || '', desc: dc(r) }; });
     },
     ret: function (id) { var o = occsOn(O.reqs, today()).filter(function (x) { return x.r.id === id; })[0]; return o ? markReturn(o, 'teacher') : Promise.reject(new Error('오늘 일정을 찾지 못했어요')); },
-    review: function (id) { openReview(id); }
+    review: function (id) { openReview(id); },
+    absent: function (stu) { absentQuick(stu); }
   };
   // 학생현황 화면에 '오늘 외출·결석' 자리(og-status-host)가 생기는 순간 바로 그림 — 예전엔 1.5초를 고정으로 기다렸고,
   // 학생 목록이 늦게 오면 다음 30초 갱신까지 비어 있을 수 있었음
@@ -635,6 +636,39 @@
     return f.updateDoc(f.doc(f.db, 'outingRequests', old.id), upd);
   }
 
+  /* 선생님 '결석 처리' — 당일 아파서 못 온 학생 등. 바로 승인된 결석으로 등록(외출 알림·미복귀·자동 벌점에서 빠짐) */
+  var ABS_WHY = ['아파서', '병원 진료', '집안 사정', '학교 행사', '기타'];
+  function absentQuick(s) {
+    if (!s || !s.uid) return;
+    var td = today();
+    var dup = (O.reqs || []).filter(function (r) { return r.studentUid === s.uid && absOn(r, td); })[0];
+    var html = '<div class="og-mh"><div><b>' + esc(s.name || '') + ' · 결석 처리</b><small>선생님이 등록하면 바로 결석으로 처리돼요 · 학부모님께도 알려요</small></div><button class="og-x" data-og-close aria-label="닫기">' + ico('x', 18) + '</button></div>'
+      + '<div class="og-mb">'
+      + (dup ? '<div class="og-box" style="background:#FBF6EC">오늘은 이미 결석으로 등록돼 있어요 · ' + esc(dup.academy || '') + ' (' + esc(absTxt(dup)) + ')</div>' : '')
+      + '<div><span class="og-lab">사유</span><div class="og-seg" id="oga-why" style="flex-wrap:wrap;width:auto">' + ABS_WHY.map(function (w, i) { return '<button type="button" data-w="' + esc(w) + '" class="' + (i === 0 ? 'on' : '') + '">' + esc(w) + '</button>'; }).join('') + '</div></div>'
+      + '<div id="oga-etc" style="display:none"><label class="og-lab" for="oga-et">무슨 일인가요</label><input class="og-in" id="oga-et" maxlength="40" placeholder="예: 가족 행사" style="font-weight:500;font-size:14px"></div>'
+      + '<div class="og-row"><div><label class="og-lab" for="oga-s">첫날</label><input type="date" class="og-in" id="oga-s" value="' + td + '"></div><div><label class="og-lab" for="oga-e">마지막 날</label><input type="date" class="og-in" id="oga-e" value="' + td + '"></div></div>'
+      + '<div><label class="og-lab" for="oga-m">메모 (선택)</label><input class="og-in" id="oga-m" maxlength="80" placeholder="예: 어머님께 전화로 연락받음, 감기 몸살" style="font-weight:500;font-size:14px"></div>'
+      + '<div id="oga-err" style="color:var(--red);font-size:12.5px;min-height:16px"></div></div>'
+      + '<div class="og-mf"><div class="note">결석한 날은 그날 외출 알림·미복귀 알림이 가지 않고, 과제 미제출 같은 자동 벌점도 빠져요</div><button class="og-btn" data-og-close>닫기</button><button class="og-btn pri" id="oga-go">결석 처리</button></div>';
+    modal(html, function (ov) {
+      var $ = function (id) { return ov.querySelector('#' + id); }, why = ABS_WHY[0];
+      ov.querySelectorAll('#oga-why button').forEach(function (b) { b.onclick = function () { why = b.getAttribute('data-w'); ov.querySelectorAll('#oga-why button').forEach(function (x) { x.classList.toggle('on', x === b); }); $('oga-etc').style.display = why === '기타' ? '' : 'none'; }; });
+      $('oga-go').onclick = function () {
+        var err = $('oga-err'), a = $('oga-s').value, e = $('oga-e').value, memo = $('oga-m').value.trim(), w = why === '기타' ? $('oga-et').value.trim() : why;
+        err.textContent = '';
+        if (!w) { err.textContent = '무슨 일인지 적어 주세요.'; return; }
+        if (!a || !e) { err.textContent = '첫날과 마지막 날을 골라 주세요.'; return; }
+        if (e < a) { err.textContent = '마지막 날이 첫날보다 빨라요.'; return; }
+        if (absDays({ startDate: a, endDate: e }) > 60) { err.textContent = '한 번에 60일까지 등록할 수 있어요.'; return; }
+        var btn = this; btn.disabled = true;
+        var data = { kind: 'absent', academy: w, subject: memo, slots: [], startDate: a, endDate: e, date: null, travelMin: 0, reason: w + (memo ? ' · ' + memo : '') + ' (선생님 결석 처리)' };
+        submitStaff(data, null, { studentUid: s.uid, studentName: s.name || '', studentGrade: s.grade || '' })
+          .then(function () { closeModal(); toast('결석으로 처리했어요'); })
+          .catch(function (x) { btn.disabled = false; err.textContent = (x && x.message) || String(x); });
+      };
+    });
+  }
   /* 선생님 대신 등록 → 바로 승인 */
   function submitStaff(data, prev, opts) {
     var f = F(), m = me(), p = m.profile || {};
@@ -1098,7 +1132,7 @@
           + (r.reject && r.status === 'rejected' ? '<p style="color:var(--red)">반려: ' + esc(r.reject.reason) + (r.reject.mode === 'blocked' && !r.reject.unblocked ? ' (재신청 불가)' : '') + '</p>' : '')
           + '<div class="btns"><button class="og-btn" data-rev="' + r.id + '">' + (r.status === 'pending' || r.status === 'parent' ? '검토' : '자세히') + '</button></div></div>';
       }).join('') : '<div class="og-empty" style="padding:12px">신청 내역이 없어요</div>')
-      + '<button class="og-btn soft" data-og="new-sel" style="width:100%;margin-top:10px">' + ico('plus', 15) + '이 학생 일정 대신 등록</button></div>';
+      + '<div style="display:flex;gap:8px;margin-top:10px"><button class="og-btn soft" data-og="new-sel" style="flex:1">' + ico('plus', 15) + '이 학생 일정 대신 등록</button><button class="og-btn" data-og="abs-sel" style="flex:none">결석 처리</button></div></div>';
   }
 
   function vLog() {
@@ -1138,7 +1172,7 @@
     else if (t.hasAttribute('data-wk')) { var v = +t.getAttribute('data-wk'); O.week = v === 0 ? 0 : O.week + v; drawTeacher(); }
     else if (t.hasAttribute('data-grade')) { O.grade = t.getAttribute('data-grade'); drawTeacher(); }
     else if (t.hasAttribute('data-logf')) { O.logF = t.getAttribute('data-logf'); drawTeacher(); }
-    else { var a = t.getAttribute('data-og'); if (a === 'print') openPrint(); else if (a === 'new') pickStudent(staffNew); else if (a === 'new-sel') staffNew(stuOf(O.sel) || { uid: O.sel, name: (O.reqs.filter(function (r) { return r.studentUid === O.sel; })[0] || {}).studentName }); else if (a === 'unsel') { O.sel = null; drawTeacher(); } }
+    else { var a = t.getAttribute('data-og'); if (a === 'print') openPrint(); else if (a === 'new') pickStudent(staffNew); else if (a === 'new-sel') staffNew(stuOf(O.sel) || { uid: O.sel, name: (O.reqs.filter(function (r) { return r.studentUid === O.sel; })[0] || {}).studentName }); else if (a === 'abs-sel') absentQuick(stuOf(O.sel) || { uid: O.sel, name: (O.reqs.filter(function (r) { return r.studentUid === O.sel; })[0] || {}).studentName }); else if (a === 'unsel') { O.sel = null; drawTeacher(); } }
   });
   // 한글 입력 중(조합 중)에 화면을 다시 그리면 'ㄱ ㅣ ㅁ'처럼 낱자로 쪼개짐 → 조합이 끝난 뒤에만 다시 그림
   function ogQ(e) { O.q = e.target.value; var pos = e.target.selectionStart; drawTeacher(); var i = document.getElementById('og-q'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (x) { } } }

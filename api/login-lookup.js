@@ -263,7 +263,10 @@ async function outingTick(req, res) {
     try { feed = await parentFeedTick(db); } catch (e) { feed = { error: String(e && e.message || e).slice(0, 120) }; }
     const reqs = await db.collection("outingRequests").where("status", "==", "approved").get();
     const occ = [];
-    reqs.docs.forEach(d => { const o = d.data(); const x = occOf(o, n.date, n.dow); if (x) occ.push(Object.assign({ id: d.id, o }, x)); });
+    // 오늘 승인된 결석(아파서 결석 등)인 학생은 외출·복귀·미복귀 알림을 모두 건너뜀
+    const absent = {};
+    reqs.docs.forEach(d => { const o = d.data(); if (o.kind === "absent" && o.startDate && o.startDate <= n.date && n.date <= (o.endDate || o.startDate)) absent[o.studentUid] = 1; });
+    reqs.docs.forEach(d => { const o = d.data(); if (o.kind === "absent" || absent[o.studentUid]) return; const x = occOf(o, n.date, n.dow); if (x) occ.push(Object.assign({ id: d.id, o }, x)); });
     if (!occ.length) return res.status(200).json({ ok: true, today: 0, feed });
     // 학원→학원 바로 이동: 같은 학생 다음 외출이 복귀 시각 후 60분 안에 시작하면 이번 외출은 복귀·미복귀 알림 없음
     const byStu = {};
