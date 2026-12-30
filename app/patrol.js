@@ -165,7 +165,7 @@
     Promise.race([api('tick'), to]).then(function (j) { if (P.busyAt === my) apply(j); }).catch(function () { }).then(function () { if (P.busyAt === my) P.busy = false; });
   }
   // 앱으로 돌아오거나(알림을 눌러 들어온 경우 포함) 푸시가 오면 바로 다시 확인
-  function wake() { if (isStaff()) { tick(); loop(); } }
+  function wake() { if (!isStaff() || Date.now() - (P.wokeAt || 0) < 2000) return; P.wokeAt = Date.now(); tick(); loop(); }
   function loop() {
     clearTimeout(P.timer);
     var o = openOne(), wait = document.hidden ? 120000 : (o || P.sheet ? 20000 : 60000);
