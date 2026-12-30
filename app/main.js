@@ -17613,7 +17613,7 @@ function dfHomeRx(h){
     rx.items.forEach(function(it){
       var st=it.done==='corrected'?'끝':it.done==='submitted'?'교정 남음':'';
       var open= it.kind==='rv' ? 'dfOpenTask({kind:\'rv\',grade:\''+it.grade+'\',week:\''+it.week+'\',pid:\''+dfE(it.pid)+'\'})' : it.kind==='bg' ? 'dfOpenTask({kind:\'bg\',grade:\''+it.grade+'\',season:\''+(it.season||'S1')+'\',local:\''+dfE(it.local)+'\'})' : '';
-      out+='<div class="dfh-ri"><span class="dfh-rk dfh-rk-'+it.kind+'">'+({rv:'복습',bg:'보강',card:'카드'}[it.kind]||'')+'</span><div class="dfh-rt"><b>'+dfE(it.label)+'</b><span>'+dfE(it.why||'')+(it.how?' · '+dfE(it.how):'')+'</span></div>'
+      out+='<div class="dfh-ri"><span class="dfh-rk dfh-rk-'+it.kind+'">'+(DF_PURP[it.kind]||'')+'</span><div class="dfh-rt"><b>'+dfE(it.label)+'</b><span>'+dfE(it.why||'')+(it.how?' · '+dfE(it.how):'')+'</span></div>'
         +(open?'<button type="button" class="dfh-rb '+(st==='끝'?'off':'')+'" onclick="'+open+'">'+(st||'풀기')+'</button>':'<span class="dfh-rnote">책 p.192</span>')+'</div>';
     });
     if (rx.comment) out+='<div class="dfh-rc">'+hv2Ico('chat',13,'#9C7A4E',2.2)+dfE(rx.comment)+'</div>';
@@ -17657,11 +17657,11 @@ function dfReportHtml(r, staff){
   if (r.rx){
     h+='<section class="dfs-card"><div class="dfs-ct">다음 주 처방 <em>'+(r.rx.status==='approved'?'선생님 확인'+(r.rx.by?' · '+dfE(r.rx.by):''):'초안')+'</em></div>'
       +(r.rx.comment?'<p class="dfr-p dfr-cm">'+dfE(r.rx.comment)+'</p>':'')
-      +(r.rx.items||[]).map(function(it){ return '<div class="dfr-rx"><span class="dfh-rk dfh-rk-'+it.kind+'">'+({rv:'복습',bg:'보강',card:'카드'}[it.kind]||'')+'</span><div><b>'+dfE(it.label)+'</b><span>'+dfE(it.why||'')+'</span></div></div>'; }).join('')+'</section>';
+      +(r.rx.items||[]).map(function(it){ return '<div class="dfr-rx"><span class="dfh-rk dfh-rk-'+it.kind+'">'+(DF_PURP[it.kind]||'')+'</span><div><b>'+dfE(it.label)+'</b><span>'+dfE(it.why||'')+'</span></div></div>'; }).join('')+'</section>';
   } else h+='<div class="dfs-note">다음 주 처방은 일요일 밤에 선생님이 확인해서 보내요.</div>';
   var wk=r.weekly||{};
   h+='<section class="dfs-card"><div class="dfs-ct">다음 주에 고칠 규칙 1개 <em>책 주간 리뷰 3번</em></div>'
-    +((staff||(DF.repMax&&wn<DF.repMax-1))?'<p class="dfr-p'+(wk.nextRule?' dfr-cm':'')+'">'+(wk.nextRule?dfE(wk.nextRule):'아직 쓰지 않았어요')+'</p>'+(wk.ruleCheck?'<p class="dfr-p" style="margin-top:6px;color:#8A7766;font-size:12px">지난주 규칙 점검 · '+({all:'매번 지켰다',half:'절반쯤',few:'거의 못 지켰다'}[wk.ruleCheck])+'</p>':'')
+    +((staff||(DF.repMax&&wn<DF.repMax-1))?'<p class="dfr-p'+(wk.nextRule?' dfr-cm':'')+'">'+(wk.nextRule?dfE(wk.nextRule):'아직 쓰지 않았어요')+'</p>'+(wk.ruleCheck?'<p class="dfr-p" style="margin-top:6px;color:#8A7766;font-size:12px">지난주 규칙 점검 · '+({all:'매번 지켰다',half:'절반쯤',few:'거의 못 지켰다'}[wk.ruleCheck])+'</p>':'')+((wk.reviews&&wk.reviews.length)?'<div class="dfr-rvs"><div class="dfr-rvt">토요일 지정 복습 기록</div>'+wk.reviews.map(function(x,i){ return '<div class="dfr-rv"><span class="dfh-rk dfh-rk-'+({'구조':'rv','전이':'bg','재노출':'card'}[x.purpose]||'rv')+'">'+dfE(x.purpose||'')+'</span><b>'+dfE(x.label||('항목 '+(i+1)))+'</b><em class="'+(x.result||'')+'">'+({o:'○',t:'△',x:'×'}[x.result]||'—')+'</em><span>'+(x.lines?'근거 줄 '+dfE(x.lines):'근거 줄 없음')+(x.memo?' · '+dfE(x.memo):'')+'</span></div>'; }).join('')+'</div>':'')
       :'<div class="dfs-cs" style="margin-bottom:8px">가장 많이 나온 오류 코드를 보고, 다음 주 내내 지킬 판단 규칙을 한 문장으로 써요. 다음 주 Day 화면 맨 위에 떠요.</div><textarea id="dfr-rule" class="dfr-ta" rows="2" maxlength="160" placeholder="예) 문항을 보기 전에 중심 화제에 ○ 하고 핵심 한 줄부터 쓴다">'+dfE(wk.nextRule||'')+'</textarea><button type="button" class="dfs-b1 dfs-wide" style="margin-top:8px" onclick="dfSaveRule(\''+r.week+'\')">규칙 저장</button>')
     +'</section>';
   h+='</div></div>';
@@ -17748,7 +17748,7 @@ window.dftRxRender=function(){
     var bg=(j.bg[s.grade]||[]);
     var Rs=bg.map(function(b){ return b.R; }).filter(function(v,i,a){ return a.indexOf(v)===i; });
     return '<section class="dft-ck"><div class="dft-ckh"><b>'+dfE(s.name)+'</b><span>'+dfE(s.grade)+(s.stats.rate!=null?' · 정답률 '+Math.round(s.stats.rate*100)+'%':'')+' · 제출 '+s.stats.submitted+'/6'+(s.stats.topCode?' · '+dfE(s.stats.topCode):'')+'</span>'+st+'</div>'
-      +(ed.items.length?ed.items.map(function(it,i){ return '<div class="dft-rxi"><span class="dfh-rk dfh-rk-'+it.kind+'">'+({rv:'복습',bg:'보강',card:'카드'}[it.kind]||'')+'</span><div><b>'+dfE(it.label)+'</b><span>'+dfE(it.why||'')+(it.how?' · '+dfE(it.how):'')+'</span></div><button type="button" aria-label="빼기" onclick="DFT.rxEdit[\''+s.uid+'\'].items.splice('+i+',1);dftRxRender()">'+hv2Ico('x',14)+'</button></div>'; }).join(''):'<div class="dft-note">처방 없음 (기본 유지)</div>')
+      +(ed.items.length?ed.items.map(function(it,i){ return '<div class="dft-rxi"><span class="dfh-rk dfh-rk-'+it.kind+'">'+(DF_PURP[it.kind]||'')+'</span><div><b>'+dfE(it.label)+'</b><span>'+dfE(it.why||'')+(it.how?' · '+dfE(it.how):'')+'</span></div><button type="button" aria-label="빼기" onclick="DFT.rxEdit[\''+s.uid+'\'].items.splice('+i+',1);dftRxRender()">'+hv2Ico('x',14)+'</button></div>'; }).join(''):'<div class="dft-note">처방 없음 (기본 유지)</div>')
       +'<div class="dft-rxadd"><select id="dft-bgsel-'+s.uid+'"><option value="">보강북 지문 추가</option>'+Rs.map(function(R){ return '<optgroup label="'+R+'">'+bg.filter(function(b){ return b.R===R; }).map(function(b){ return '<option value="'+dfE(b.local)+'">'+dfE(b.local)+' · '+dfE(b.tier||'')+'</option>'; }).join('')+'</optgroup>'; }).join('')+'</select><button type="button" class="dfs-b2" onclick="dftRxAdd(\''+s.uid+'\')">추가</button></div>'
       +'<textarea rows="2" placeholder="주간 코멘트 1~2줄 (학생 주간 리포트에 표시)" oninput="DFT.rxEdit[\''+s.uid+'\'].comment=this.value">'+dfE(ed.comment||'')+'</textarea>'
       +'<div class="dft-itb"><button type="button" class="dfs-b2" onclick="dftRxSave(\''+s.uid+'\',false)">초안 저장</button><button type="button" class="dfs-b1" onclick="dftRxSave(\''+s.uid+'\',true)">'+hv2Ico('check',13,'#F3D49A',2.8)+'승인</button></div></section>';
@@ -18143,17 +18143,26 @@ window.dfSaveWrong=function(){
   var c=DF.cur, wr=c.fix._wr; if(c.busy) return; c.busy=true;
   dfApi('note',{id:c.r.sub.id, wrongRule:{no:Number(wr.no), judge:wr.judge, evidence:wr.evidence, rule:wr.rule}}).then(function(j){ c.r.sub=j.sub; c.busy=false; dfNext(); }).catch(function(e){ c.busy=false; dfToast(e.message); });
 };
+/* 책 '앱이 고른 문항 다시 보기' 표의 목적 칸과 같은 이름: 같은 지문 구조 복원=구조 · 보강북 새 지문 적용=전이 · 배경지식 카드=재노출 */
+var DF_PURP={rv:'구조',bg:'전이',card:'재노출'};
+function dfRxKey(it){ return it.kind==='rv'?('rv:'+it.week+':'+it.pid):it.kind==='bg'?('bg:'+it.local):('card:'+(it.label||'')); }
 /* 토요일: 지정 복습 · 지난주 규칙 점검 */
 function dfReviewBody(r,b){
   var w=r.weekly||{}, rx=r.rx, f=DF.cur.form;
-  var h='<p class="dfa-p">앱이 고른 복습을 책 '+(b&&b.review?b.review+'쪽':'지정 복습 쪽')+' 표에 옮겨 적고, 근거 줄을 다시 찾아 결과를 표시해요.</p>';
+  if(!f.reviews){ f.reviews={}; (w.reviews||[]).forEach(function(x){ if(x&&x.key) f.reviews[x.key]={lines:x.lines||'',result:x.result||null,memo:x.memo||''}; }); }
+  var h='<p class="dfa-p">책 '+(b&&b.review?b.review+'쪽':'지정 복습 쪽')+' 표에 아래 목록을 한 줄씩 옮겨 적고, 근거 줄을 다시 찾아 결과를 표시해요. 앱에도 같이 기록해요.</p>';
   if (rx && rx.items && rx.items.length){
-    h+='<div class="dfa-rx">'+rx.items.map(function(it){
+    if(rx.basis==='이번 주 월~금') h+='<div class="dfa-note">첫 주라 이번 주 월~금에 틀린 문항으로 골랐어요.</div>';
+    h+='<div class="dfa-rx">'+rx.items.map(function(it,ix){
       var open= it.kind==='rv' ? 'dfOpenTask({kind:\'rv\',grade:\''+it.grade+'\',week:\''+it.week+'\',pid:\''+dfE(it.pid)+'\'})' : it.kind==='bg' ? 'dfOpenTask({kind:\'bg\',grade:\''+it.grade+'\',season:\''+(it.season||'S1')+'\',local:\''+dfE(it.local)+'\'})' : '';
       var st=it.done==='corrected'?'끝':it.done==='submitted'?'교정 남음':'';
-      return '<div class="dfh-ri"><span class="dfh-rk dfh-rk-'+it.kind+'">'+({rv:'복습',bg:'보강',card:'카드'}[it.kind]||'')+'</span><div class="dfh-rt"><b>'+dfE(it.label)+'</b><span>'+dfE(it.why||'')+'</span></div>'+(open?'<button type="button" class="dfh-rb '+(st==='끝'?'off':'')+'" onclick="'+open+'">'+(st||'풀기')+'</button>':'<span class="dfh-rnote">책 p.192</span>')+'</div>';
-    }).join('')+'</div>';
-  } else h+='<div class="dfa-note">이번 주는 지정 복습이 없어요. 아래 규칙 점검만 해요.</div>';
+      var key=dfRxKey(it), v=f.reviews[key]||{}, kq=dfE(key).replace(/'/g,'&#39;');
+      return '<div class="dfa-rvrow"><div class="dfh-ri"><span class="dfa-rvn">'+(ix+1)+'</span><span class="dfh-rk dfh-rk-'+it.kind+'">'+(DF_PURP[it.kind]||'')+'</span><div class="dfh-rt"><b>'+dfE(it.label)+'</b><span>'+dfE(it.why||'')+(it.how?' · '+dfE(it.how):'')+'</span></div>'+(open?'<button type="button" class="dfh-rb '+(st==='끝'?'off':'')+'" onclick="'+open+'">'+(st||'풀기')+'</button>':'')+'</div>'
+        +'<div class="dfa-rvin"><label><span>근거 줄</span><input inputmode="text" maxlength="40" placeholder="예) 12~14" value="'+dfE(v.lines||'')+'" oninput="dfRvSet(\''+kq+'\',\'lines\',this.value)"></label>'
+        +'<div class="dfa-rvres" role="group" aria-label="결과">'+[['o','○'],['t','△'],['x','×']].map(function(o){ return '<button type="button" class="'+(v.result===o[0]?'on '+o[0]:'')+'" onclick="dfRvSet(\''+kq+'\',\'result\',\''+o[0]+'\');dfRender()">'+o[1]+'</button>'; }).join('')+'</div>'
+        +'<label class="dfa-rvm"><span>메모</span><input maxlength="80" placeholder="다시 보니 알게 된 점" value="'+dfE(v.memo||'')+'" oninput="dfRvSet(\''+kq+'\',\'memo\',this.value)"></label></div></div>';
+    }).join('')+'</div><div class="dfa-cap">○ 근거 줄을 바로 찾음 · △ 찾았지만 헷갈림 · × 다시 봐도 못 찾음</div>';
+  } else h+='<div class="dfa-note">이번 주는 지정 복습이 없어요(틀린 문항이 없거나 아직 제출 기록이 없어요). 아래 규칙 점검만 해요.</div>';
   var rc=f.ruleCheck||w.ruleCheck;
   h+='<div class="dfa-lab">지난주 고칠 규칙 점검</div>'+(r.thisRule?'<div class="dfa-rq">'+dfE(r.thisRule)+'</div>':'<div class="dfa-note">지난주에 정한 규칙이 없어요. 이번 주 목표로 점검해요.</div>')
     +'<div class="dfa-3">'+[['all','매번 지켰다'],['half','절반쯤'],['few','거의 못 지켰다']].map(function(o){ return '<button type="button" class="'+(rc===o[0]?'on':'')+'" onclick="DF.cur.form.ruleCheck=\''+o[0]+'\';dfSaveDraft();dfRender()">'+o[1]+'</button>'; }).join('')+'</div>'
@@ -18161,9 +18170,12 @@ function dfReviewBody(r,b){
     +'<button type="button" class="dfs-b1 dfs-wide dfa-go" '+(rc?'':'disabled')+' onclick="dfSaveReview()">점검 저장'+hv2Ico('chev',15,'#F3D49A',2.6)+'</button>';
   return h;
 }
+window.dfRvSet=function(key,field,val){ var f=DF.cur.form; f.reviews=f.reviews||{}; var o=f.reviews[key]=f.reviews[key]||{}; o[field]=(field==='result'&&o.result===val)?null:val; dfSaveDraft(); };
 window.dfSaveReview=function(){
   var c=DF.cur, f=c.form; if(c.busy) return; c.busy=true;
-  dfApi('weekly',{week:c.r.week, ruleCheck:f.ruleCheck||(c.r.weekly||{}).ruleCheck, learned:f.learned||''}).then(function(j){ c.r.weekly=j.weekly; c.busy=false; dfNext(); }).catch(function(e){ c.busy=false; dfToast(e.message); });
+  var items=(c.r.rx&&c.r.rx.items)||[], rv=f.reviews||{};
+  var reviews=items.map(function(it){ var k=dfRxKey(it), v=rv[k]||{}; return {key:k,label:it.label||'',purpose:DF_PURP[it.kind]||null,lines:v.lines||'',result:v.result||null,memo:v.memo||''}; });
+  dfApi('weekly',{week:c.r.week, ruleCheck:f.ruleCheck||(c.r.weekly||{}).ruleCheck, learned:f.learned||'', reviews:reviews}).then(function(j){ c.r.weekly=j.weekly; c.busy=false; dfNext(); }).catch(function(e){ c.busy=false; dfToast(e.message); });
 };
 function dfDoneBody(r){
   var s=r.sub, b=dfBookPg(r);

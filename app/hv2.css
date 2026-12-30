@@ -910,3 +910,21 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .acc-sus-h::after{content:'펼치기'}.acc-sus[open] .acc-sus-h::after{content:'접기'}
 .acc-sus-b{padding:0 8px 8px}
 .acc-sus-b .account-row{background:var(--surface,#fff)!important}
+
+/* 토요일 지정 복습 표 (책 표와 같은 칸) */
+.dfa-rvrow{border:1px solid rgba(123,29,29,.10);border-radius:12px;padding:8px 10px 10px;margin-bottom:8px;background:#fff}
+.dfa-rvrow .dfh-ri{border:0;padding:0;margin:0;background:none}
+.dfa-rvn{flex:none;width:20px;height:20px;border-radius:50%;background:#F2EDE6;color:#7A6060;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.dfa-rvin{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:8px}
+.dfa-rvin label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:#7A6060;font-weight:700}
+.dfa-rvin input{border:1px solid rgba(123,29,29,.16);border-radius:8px;padding:7px 9px;font:inherit;font-size:13px;color:#1A1010;background:#FBF9F6;min-height:36px;box-sizing:border-box}
+.dfa-rvin label:first-child input{width:96px}
+.dfa-rvm{flex:1 1 160px}.dfa-rvm input{width:100%}
+.dfa-rvres{display:flex;gap:4px}
+.dfa-rvres button{width:38px;height:36px;border-radius:8px;border:1px solid rgba(123,29,29,.18);background:#fff;font-size:16px;font-weight:800;color:#7A6060;cursor:pointer}
+.dfa-rvres button.on.o{background:#1B6B3A;border-color:#1B6B3A;color:#fff}.dfa-rvres button.on.t{background:#B8841A;border-color:#B8841A;color:#fff}.dfa-rvres button.on.x{background:#B91C1C;border-color:#B91C1C;color:#fff}
+.dfa-cap{font-size:11px;color:#8A7766;margin:-2px 0 12px}
+.dfr-rvs{margin-top:10px;border-top:1px solid rgba(123,29,29,.08);padding-top:8px}.dfr-rvt{font-size:11.5px;font-weight:800;color:#7A6060;margin-bottom:6px}
+.dfr-rv{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;align-items:center;padding:5px 0;font-size:12.5px}.dfr-rv b{font-weight:700;color:#1A1010;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dfr-rv em{font-style:normal;font-weight:800;font-size:15px;color:#B0A0A0}.dfr-rv em.o{color:#1B6B3A}.dfr-rv em.t{color:#B8841A}.dfr-rv em.x{color:#B91C1C}
+.dfr-rv span:last-child{grid-column:2/4;font-size:11.5px;color:#7A6060}
