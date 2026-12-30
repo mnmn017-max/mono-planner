@@ -13706,6 +13706,8 @@ window.deleteAccount=function(uid,name){
 };
 
 window.addAccount=function(){
+  // 버튼을 두 번 눌러도 계정이 하나만 만들어지게: 진행 중 잠금 + 같은 아이디 확인
+  if(window._addAccBusy) return;
   var branchSel=document.getElementById('acc-branch').value;
   var branch=branchSel==='직접입력'?(document.getElementById('acc-branch-custom').value.trim()||getBranch()):branchSel;
   var type=document.getElementById('acc-type').value;
@@ -13714,16 +13716,25 @@ window.addAccount=function(){
   var pw=document.getElementById('acc-pw').value.trim();
   if(!name||!username||!pw){alert('모든 항목을 입력해주세요.');return;}
   if(pw.length<6){alert('비밀번호는 6자 이상이어야 합니다.');return;}
-  var email=username+'_'+Date.now()+'@mono-planner.app';
-  import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js").then(function(m){
-    var secondApp=initializeApp(firebaseConfig,'second-'+Date.now());
-    var secondAuth=m.getAuth(secondApp);
-    m.createUserWithEmailAndPassword(secondAuth,email,pw).then(function(cred){
-      setDoc(doc(db,'users',cred.user.uid),{name:name,username:username,email:email,role:type,branch:branch,school:'',grade:'',univ:'',dept:'',createdAt:serverTimestamp()}).then(function(){
-        m.signOut(secondAuth);closeModal('modal-add-account');alert(name+' 계정이 생성되었습니다!\n아이디: '+username+'\n비밀번호: '+pw+'\n지점: '+branch);invalidateTeacherTabCache(6);renderTeacher(6);
-      });
-    }).catch(function(e){alert('계정 생성 실패: '+e.message);});
-  });
+  var btn=document.getElementById('acc-add-btn'), label=btn?btn.textContent:'';
+  function lock(on){ window._addAccBusy=on; if(btn){ btn.disabled=on; btn.textContent=on?'만드는 중…':label; btn.style.opacity=on?'.6':''; } }
+  lock(true);
+  var email=username+'_'+Date.now()+'@mono-planner.app', m, secondAuth;
+  getDocs(query(collection(db,'users'),where('username','==',username))).then(function(snap){
+    if(!snap.empty) throw new Error('이미 쓰고 있는 아이디예요 ('+username+'). 다른 아이디를 넣어 주세요.');
+    return import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js");
+  }).then(function(mod){
+    m=mod; secondAuth=m.getAuth(initializeApp(firebaseConfig,'second-'+Date.now()));
+    return m.createUserWithEmailAndPassword(secondAuth,email,pw);
+  }).then(function(cred){
+    return setDoc(doc(db,'users',cred.user.uid),{name:name,username:username,email:email,role:type,branch:branch,school:'',grade:'',univ:'',dept:'',createdAt:serverTimestamp()});
+  }).then(function(){
+    try{ m.signOut(secondAuth); }catch(e){}
+    ['acc-name','acc-id','acc-pw'].forEach(function(id){ var el=document.getElementById(id); if(el) el.value=''; });
+    lock(false); closeModal('modal-add-account');
+    alert(name+' 계정이 생성되었습니다!\n아이디: '+username+'\n비밀번호: '+pw+'\n지점: '+branch);
+    invalidateTeacherTabCache(6); renderTeacher(6);
+  }).catch(function(e){ lock(false); alert('계정 생성 실패: '+(e&&e.message||e)); });
 };
 
 function buildAllChats(){
@@ -15310,7 +15321,7 @@ function MP_ttTick(){
   var sec=ttNowSec(), st=MPC.ttState(MP_TT.blocks,sec);
   // 매초 같은 글자를 다시 써 넣으면 화면 전체가 다시 계산돼서(특히 휴대폰) 채팅 입력 등이 1초마다 끊김 → 바뀐 경우에만 씀
   var ct=document.getElementById('mp-tt-chip-txt'); if(ct){ var _ctx=ttChipText(st); if(ct.textContent!==_ctx) ct.textContent=_ctx; }
-  var _pc=document.getElementById('mp-tt-clk'); if(_pc && _pc.offsetParent) ttUpdatePanel(st,sec);
+  var _pc=document.getElementById('mp-tt-clk'); if(_pc && !document.hidden && _pc.offsetParent) ttUpdatePanel(st,sec);
   var due=MPC.ttDue(MP_TT.blocks,sec,document.hidden?120:15);
   if(due){
     var key=ttDateKey()+'|'+due.s;
@@ -15333,7 +15344,9 @@ function ttClockSvg(){
   return '<svg viewBox="0 0 240 240"><defs><radialGradient id="ttFaceGrad" cx="50%" cy="42%" r="65%"><stop offset="0%" stop-color="#FFFEFA"/><stop offset="100%" stop-color="#F6EFDC"/></radialGradient><clipPath id="ttFaceClip"><circle cx="120" cy="120" r="118"/></clipPath></defs>'
    +'<circle cx="120" cy="120" r="118" fill="url(#ttFaceGrad)" stroke="var(--burg)" stroke-width="2.5"/><circle cx="120" cy="120" r="113" fill="none" stroke="var(--gold2)" stroke-width="0.75"/>'
    +'<g clip-path="url(#ttFaceClip)"><g transform="rotate(-14 120 120)"><image href="'+MONO_WATERMARK_DATAURI+'" x="12" y="92" width="216" height="82"/></g></g>'
-   +tk+bat+nums
+   +tk+bat+nums+'</svg>'
+   // 바늘은 따로 겹친 가벼운 SVG에 — 매초 바늘만 다시 그리고, 그림자·워터마크가 있는 시계판은 다시 그리지 않음(휴대폰 렉 원인)
+   +'<svg class="tt-hands" viewBox="0 0 240 240" aria-hidden="true">'
    +'<g id="tt-clock-hour-g" transform="rotate(0 120 120)"><path d="M120,132 L117,64 L120,50 L123,64 Z" fill="var(--tx1)"/></g>'
    +'<g id="tt-clock-min-g" transform="rotate(0 120 120)"><path d="M120,138 L118,40 L120,26 L122,40 Z" fill="var(--tx1)"/></g>'
    +'<g id="tt-clock-sec-g" transform="rotate(0 120 120)"><line x1="120" y1="145" x2="120" y2="30" stroke="var(--burg)" stroke-width="1.4" stroke-linecap="round"/><circle cx="120" cy="145" r="3.5" fill="var(--burg)"/></g>'
@@ -15386,17 +15399,19 @@ function ttUpdatePanel(st,sec){
   var cur=document.getElementById('mp-tt-cur'), rng=document.getElementById('mp-tt-rng'), rem=document.getElementById('mp-tt-rem'), bar=document.getElementById('mp-tt-bar'), nx=document.getElementById('mp-tt-nx');
   if(st.phase==='during'){
     cur.textContent=st.cur.label; rng.textContent=st.cur.s+' ~ '+st.cur.e; rem.textContent=ttFmtRemain(st.remainSec)+' 남음';
-    bar.style.width=Math.round(st.progress*100)+'%';
+    bar.style.transform='scaleX('+(Math.round(st.progress*1000)/1000)+')';
     nx.textContent=st.next?('다음: '+st.next.s+' '+st.next.label):'오늘 마지막 일정이에요';
   } else if(st.phase==='gap'||st.phase==='before'){
     cur.textContent=(st.phase==='before'?'일과 시작 전':'잠시 쉬는 시간'); rng.textContent=''; rem.textContent=ttFmtRemain(st.untilSec)+' 뒤 시작';
-    bar.style.width='0%'; nx.textContent='다음: '+st.next.s+' '+st.next.label;
-  } else { cur.textContent='오늘 일과가 끝났어요'; rng.textContent=''; rem.textContent=''; bar.style.width='100%'; nx.textContent='내일도 화이팅!'; }
+    bar.style.transform='scaleX(0)'; nx.textContent='다음: '+st.next.s+' '+st.next.label;
+  } else { cur.textContent='오늘 일과가 끝났어요'; rng.textContent=''; rem.textContent=''; bar.style.transform='scaleX(1)'; nx.textContent='내일도 화이팅!'; }
   var list=document.getElementById('mp-tt-list'); if(!list||MP_TT.editing) return;
   var idx=st.phase==='during'?st.idx:-1, changed=(MP_TT.lastIdx!==idx);
+  var rk=st.phase+'|'+idx+'|'+st.nextIdx;
+  if(list._rk!==rk){ list._rk=rk;
   list.querySelectorAll('.r').forEach(function(r){
     var i=+r.dataset.i; r.classList.toggle('now',i===idx); r.classList.toggle('past',st.phase==='after'||(st.phase!=='before'&&i<(st.phase==='gap'?st.nextIdx:idx)));
-  });
+  }); }
   if(changed||!list._scrolled){
     MP_TT.lastIdx=idx; list._scrolled=true;
     var row=idx>=0?list.querySelector('.r[data-i="'+idx+'"]'):(st.nextIdx!=null?list.querySelector('.r[data-i="'+st.nextIdx+'"]'):null);
@@ -17679,6 +17694,7 @@ DFT.tab='status'; DFT.mine=false;
     }
     dftTabsPaint();
     if (DFT.tab==='status') return _dl();
+    if (DFT.tab==='progress'){ el.innerHTML='<div class="hv2-muted">불러오는 중...</div>'; return dfApi('progress',{}).then(function(j){ DFT.pg=j; dftPgRender(); }).catch(function(e){ el.innerHTML='<div class="dfs-msg">'+dfE(e.message)+'</div>'; }); }
     el.innerHTML='<div class="hv2-muted">불러오는 중...</div>';
     var wkn=DFT.week||(DFT.data?DFT.data.curWeek:null);
     if (DFT.tab==='checks') return dfApi('checks',{week:wkn, mine:DFT.mine}).then(function(j){ DFT.ck=j; dftChecksRender(); }).catch(function(e){ el.innerHTML='<div class="dfs-msg">'+dfE(e.message)+'</div>'; });
@@ -17690,11 +17706,41 @@ DFT.tab='status'; DFT.mine=false;
 function dftTabsPaint(){
   var t=document.getElementById('dft-tabs'); if(!t) return;
   var isMaster=currentProfile&&currentProfile.role==='master';
-  var tabs=[['status','현황'],['checks','수요일 점검'],['rx','처방 · 주간 코멘트'],['assess','평가']].concat(isMaster?[['admin','관리자']]:[]);
+  var tabs=[['status','현황'],['progress','진도 한눈에'],['checks','수요일 점검'],['rx','처방 · 주간 코멘트'],['assess','평가']].concat(isMaster?[['admin','관리자']]:[]);
   t.innerHTML=tabs.map(function(x){ return '<button type="button" class="dft-tab '+(DFT.tab===x[0]?'on':'')+'" onclick="DFT.tab=\''+x[0]+'\';dftLoad()">'+x[1]+'</button>'; }).join('')
     +(DFT.tab==='checks'||DFT.tab==='rx'?'<label class="dft-mine"><input type="checkbox" '+(DFT.mine?'checked':'')+' onchange="DFT.mine=this.checked;dftLoad()"> 내 담당만</label>':'');
 }
 window.dftLoad=function(){ dftLoad(); };
+/* 진도 한눈에: 학생마다 지금 위치 · 이번 주 · 밀린 요일 · 마지막 제출 */
+DFT.pgF={g:'전체', late:false};
+window.dftPgRender=function(){
+  var el=document.getElementById('dft'), j=DFT.pg; if(!el||!j) return;
+  var F=DFT.pgF, rows=(j.rows||[]).filter(function(r){ return (F.g==='전체'||r.grade===F.g)&&(!F.late||r.missed.length); });
+  var all=j.rows||[], nLate=all.filter(function(r){ return r.missed.length; }).length, nToday=all.filter(function(r){ return r.todayK==='today'; }).length;
+  function ago(ms){ if(!ms) return '—'; var d=Math.floor((Date.now()-ms)/86400000); return d<=0?'오늘':d===1?'어제':d+'일 전'; }
+  function cell(c){
+    var lab={ok:'✓',sub:'✓',miss:'✕',today:'오늘',future:'',pre:'—',nobook:''}[c.k]||'';
+    var tip=c.date.slice(5).replace('-','/')+' '+c.day+'요일'+(c.sc!=null?' · '+c.sc+'/'+c.t+(c.late?' 늦음':''):c.k==='miss'?' · 미제출':c.k==='pre'?' · 시작 전':'');
+    return '<span class="pg-c pg-'+c.k+(c.late?' late':'')+'" title="'+dfE(tip)+'"><i>'+c.day+'</i><b>'+(c.sc!=null?c.sc+'/'+c.t:lab)+'</b></span>';
+  }
+  var h='<div class="dft-bar"><div class="dft-lead">학생마다 지금 몇 주차 무슨 요일을 할 차례인지, 이번 주에 낸 것과 최근 4주 동안 밀린 요일을 한 번에 보여 줘요. 밀린 요일이 많은 학생이 위에 와요.</div></div>'
+    +'<div class="pg-kpi"><div><b>'+all.length+'</b><span>Daily Finale 학생</span></div><div class="'+(nLate?'warn':'')+'"><b>'+nLate+'</b><span>밀린 요일이 있는 학생</span></div><div><b>'+nToday+'</b><span>오늘 아직 안 낸 학생</span></div></div>'
+    +'<div class="pg-fl"><div class="pg-seg">'+['전체','고1','고2','고3'].map(function(g){ return '<button type="button" class="'+(F.g===g?'on':'')+'" onclick="DFT.pgF.g=\''+g+'\';dftPgRender()">'+g+'</button>'; }).join('')+'</div>'
+    +'<label class="dft-mine"><input type="checkbox" '+(F.late?'checked':'')+' onchange="DFT.pgF.late=this.checked;dftPgRender()"> 밀린 학생만</label></div>';
+  if(!rows.length) h+='<div class="dfs-msg">해당하는 학생이 없어요.</div>';
+  else h+='<div class="pg-wrap"><table class="pg-t"><thead><tr><th>학생</th><th>지금 할 차례</th><th>이번 주 (월~토)</th><th>밀린 요일 · 최근 4주</th><th>마지막 제출</th></tr></thead><tbody>'
+    +rows.map(function(r){
+      var now=r.before?'시작 전':r.onBreak?'내신 휴식':(r.week+'주차 '+(r.todayDay?r.todayDay+'요일':'일요일 · 주간 리뷰'));
+      var ms=r.missed, chips=ms.slice(0,6).map(function(m){ return '<span class="pg-m">'+m.week+'주 '+m.day+'</span>'; }).join('')+(ms.length>6?'<span class="pg-more">외 '+(ms.length-6)+'</span>':'');
+      return '<tr><th><b>'+dfE(r.name)+'</b><em>'+dfE(r.grade)+'</em></th>'
+        +'<td><div class="pg-now">'+dfE(now)+'</div><div class="pg-st">'+(r.own?'개인 시작 ':'시작 ')+dfE(r.start.slice(5).replace('-','/'))+'</div></td>'
+        +'<td><div class="pg-days">'+r.days.map(cell).join('')+'</div></td>'
+        +'<td>'+(ms.length?'<div class="pg-ms"><b class="pg-n">'+ms.length+'</b>'+chips+'</div>':'<span class="pg-okt">없음</span>')+'</td>'
+        +'<td class="pg-last">'+ago(r.last)+'</td></tr>';
+    }).join('')+'</tbody></table></div>'
+    +'<div class="pg-leg"><span class="pg-c pg-ok"><b>7/8</b></span>제출·교정 <span class="pg-c pg-sub"><b>7/8</b></span>교정 전 <span class="pg-c pg-miss"><b>✕</b></span>미제출 <span class="pg-c pg-today"><b>오늘</b></span>오늘 할 차례 <span class="pg-c pg-pre"><b>—</b></span>시작 전</div>';
+  el.innerHTML=h;
+};
 function dftWeekBar(w){
   var n=Number(String(w).slice(1));
   return '<div class="dft-wk"><button type="button" onclick="dftWeek(-1)" aria-label="이전 주">'+hv2Ico('chevL',16)+'</button><b>'+n+'주차</b><button type="button" onclick="dftWeek(1)" aria-label="다음 주">'+hv2Ico('chev',16)+'</button></div>';

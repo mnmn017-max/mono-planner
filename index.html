@@ -24,8 +24,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="/app/style.css?v=7899f45ae6">
-<link rel="stylesheet" href="/app/hv2.css?v=a76d82c5eb">
+<link rel="stylesheet" href="/app/style.css?v=fa0db73da0">
+<link rel="stylesheet" href="/app/hv2.css?v=04903ca42d">
 <script>
 // 스플래시 화면 자동 종료 (모듈 스크립트와 독립 실행 - Firebase 로딩 실패해도 작동)
 (function(){
@@ -65,7 +65,7 @@
 })();
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<link rel="modulepreload" href="/app/main.js?v=26ef9eb8e0">
+<link rel="modulepreload" href="/app/main.js?v=c2bb48296b">
 </head>
 <body>
 
@@ -1171,7 +1171,7 @@
   <div class="modal-label">이름</div><input class="modal-input" id="acc-name" placeholder="이름"/>
   <div class="modal-label">아이디</div><input class="modal-input" id="acc-id" placeholder="아이디"/>
   <div class="modal-label">비밀번호</div><input class="modal-input" type="password" id="acc-pw" placeholder="비밀번호 (6자 이상)"/>
-  <button class="modal-btn primary" onclick="addAccount()">계정 생성</button>
+  <button class="modal-btn primary" id="acc-add-btn" onclick="addAccount()">계정 생성</button>
   <button class="modal-btn cancel" onclick="closeModal('modal-add-account')">취소</button>
 </div></div>
 
@@ -1387,6 +1387,6 @@ showScreen('screen-loading');
 <script src="/app/patrol.js?v=d055113e40" defer></script>
 <script src="/app/ptx.js?v=f7fab43de8" defer></script>
 
-<script type="module" src="/app/main.js?v=26ef9eb8e0"></script>
+<script type="module" src="/app/main.js?v=c2bb48296b"></script>
 </body>
 </html>
