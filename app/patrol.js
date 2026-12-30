@@ -46,7 +46,7 @@
   function isStaff() { var r = role(); return r === 'teacher' || r === 'master'; }
   function myUid() { try { return F().me().uid; } catch (e) { return null; } }
 
-  var P = { list: [], at: 0, skew: 0, busy: false, timer: null, sheet: null, seen: {}, week: null, view: 'today', wk: 0, info: null };
+  var P = { list: [], at: 0, skew: 0, busy: false, busyAt: 0, timer: null, sheet: null, seen: {}, week: null, view: 'today', wk: 0, info: null };
   function now() { return Date.now() + P.skew; }
   function openOne() { // 지금 처리할 순찰: 진행 중 > 대기(가장 최근)
     var a = P.list.filter(function (p) { return p.status === 'active'; }), d = P.list.filter(function (p) { return p.status === 'due'; });
@@ -158,11 +158,14 @@
     paint();
   }
   function tick() {
-    if (!isStaff() || P.busy) return;
-    var scr = document.getElementById('screen-teacher'); if (!scr || scr.offsetParent === null && !scr.classList.contains('active')) { }
-    P.busy = true;
-    api('tick').then(apply).catch(function () { }).then(function () { P.busy = false; });
+    // 휴대폰에서 앱이 뒤로 가 있는 동안 멈춘 요청이 '진행 중'으로 남아 다음 확인을 계속 막던 문제 → 15초 넘으면 새로 확인
+    if (!isStaff() || (P.busy && Date.now() - P.busyAt < 15000)) return;
+    var my = P.busyAt = Date.now(); P.busy = true;
+    var to = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, 15000); });
+    Promise.race([api('tick'), to]).then(function (j) { if (P.busyAt === my) apply(j); }).catch(function () { }).then(function () { if (P.busyAt === my) P.busy = false; });
   }
+  // 앱으로 돌아오거나(알림을 눌러 들어온 경우 포함) 푸시가 오면 바로 다시 확인
+  function wake() { if (isStaff()) { tick(); loop(); } }
   function loop() {
     clearTimeout(P.timer);
     var o = openOne(), wait = document.hidden ? 120000 : (o || P.sheet ? 20000 : 60000);
@@ -436,7 +439,11 @@
     else if (a === 'toggle') { var off = !(P.info && P.info.off); b.disabled = true; api('config', { off: off }).then(function () { P.info.off = off; renderMaster(); toast(off ? '순찰 알림을 껐어요' : '순찰 알림을 켰어요'); }).catch(function (er) { toast(er.message); b.disabled = false; }); }
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (document.getElementById('pt-menu')) closeMenu(); else if (P.sheet) closeSheet(); } });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && isStaff()) { tick(); loop(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) wake(); });
+  window.addEventListener('focus', wake);
+  window.addEventListener('pageshow', wake);
+  window.addEventListener('online', wake);
+  window.addEventListener('mp-push', function (e) { var d = (e && e.detail) || {}; if (!d.type || d.type === 'patrol') { setTimeout(wake, 300); setTimeout(wake, 3000); } });
 
   /* ---------- 탭 연결 ---------- */
   function hook() {

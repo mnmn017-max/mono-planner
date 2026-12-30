@@ -136,6 +136,8 @@ messaging.onBackgroundMessage(async function (payload) {
   };
 
   self.registration.showNotification(title, options);
+  // 열려 있는(백그라운드) 앱 화면에도 알려서 순찰·외출 같은 화면이 바로 새로 고쳐지게 함
+  try { var cl = await clients.matchAll({ type: 'window', includeUncontrolled: true }); cl.forEach(function (c) { c.postMessage({ type: 'mp-push', data: payload.data || {} }); }); } catch (e) { }
 });
 
 // 알림 클릭 시 앱으로 포커스 이동 (열려있으면 포커스, 없으면 새로 열기) - roomId가 있으면 그 채팅방으로 바로 이동
@@ -149,6 +151,7 @@ self.addEventListener('notificationclick', function (event) {
         var client = clientList[i];
         if ('focus' in client) {
           client.focus();
+          try { client.postMessage({ type: 'mp-push', data: event.notification.data || {}, click: true }); } catch (e) { }
           if (roomId && 'postMessage' in client) {
             client.postMessage({ type: 'open-chat-room', roomId: roomId });
           }

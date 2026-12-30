@@ -302,6 +302,7 @@ if ('serviceWorker' in navigator) {
     if (event.data && event.data.type === 'open-chat-room' && event.data.roomId) {
       _navigateToChatRoom(event.data.roomId);
     }
+    if (event.data && event.data.type === 'mp-push') { try { window.dispatchEvent(new CustomEvent('mp-push', { detail: event.data.data || {} })); } catch(e){} }
   });
 }
 
@@ -335,6 +336,7 @@ function _isDuplicateFgMessage(id){
 }
 
 onMessage(messaging, function(payload) {
+  try { window.dispatchEvent(new CustomEvent('mp-push', { detail: payload.data || {} })); } catch(e){}
   if (_isDuplicateFgMessage(payload.messageId)) {
     console.log('[FCM] 중복 메시지 감지 - 알림 표시 건너뜀:', payload.messageId);
     return;
