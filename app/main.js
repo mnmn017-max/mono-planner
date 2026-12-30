@@ -17719,8 +17719,8 @@ window.dftPgRender=function(){
   var all=j.rows||[], nLate=all.filter(function(r){ return r.missed.length; }).length, nToday=all.filter(function(r){ return r.todayK==='today'; }).length;
   function ago(ms){ if(!ms) return '—'; var d=Math.floor((Date.now()-ms)/86400000); return d<=0?'오늘':d===1?'어제':d+'일 전'; }
   function cell(c){
-    var lab={ok:'✓',sub:'✓',miss:'✕',today:'오늘',future:'',pre:'—',nobook:''}[c.k]||'';
-    var tip=c.date.slice(5).replace('-','/')+' '+c.day+'요일'+(c.sc!=null?' · '+c.sc+'/'+c.t+(c.late?' 늦음':''):c.k==='miss'?' · 미제출':c.k==='pre'?' · 시작 전':'');
+    var lab={ok:'✓',sub:'✓',miss:'✕',today:'오늘',future:'',pre:'—',nobook:'',abs:'결석'}[c.k]||'';
+    var tip=c.date.slice(5).replace('-','/')+' '+c.day+'요일'+(c.sc!=null?' · '+c.sc+'/'+c.t+(c.late?' 늦음':''):c.k==='miss'?' · 미제출':c.k==='pre'?' · 시작 전':c.k==='abs'?' · 승인된 결석':'');
     return '<span class="pg-c pg-'+c.k+(c.late?' late':'')+'" title="'+dfE(tip)+'"><i>'+c.day+'</i><b>'+(c.sc!=null?c.sc+'/'+c.t:lab)+'</b></span>';
   }
   var h='<div class="dft-bar"><div class="dft-lead">학생마다 지금 몇 주차 무슨 요일을 할 차례인지, 이번 주에 낸 것과 최근 4주 동안 밀린 요일을 한 번에 보여 줘요. 밀린 요일이 많은 학생이 위에 와요.</div></div>'
@@ -17738,7 +17738,7 @@ window.dftPgRender=function(){
         +'<td>'+(ms.length?'<div class="pg-ms"><b class="pg-n">'+ms.length+'</b>'+chips+'</div>':'<span class="pg-okt">없음</span>')+'</td>'
         +'<td class="pg-last">'+ago(r.last)+'</td></tr>';
     }).join('')+'</tbody></table></div>'
-    +'<div class="pg-leg"><span class="pg-c pg-ok"><b>7/8</b></span>제출·교정 <span class="pg-c pg-sub"><b>7/8</b></span>교정 전 <span class="pg-c pg-miss"><b>✕</b></span>미제출 <span class="pg-c pg-today"><b>오늘</b></span>오늘 할 차례 <span class="pg-c pg-pre"><b>—</b></span>시작 전</div>';
+    +'<div class="pg-leg"><span class="pg-c pg-ok"><b>7/8</b></span>제출·교정 <span class="pg-c pg-sub"><b>7/8</b></span>교정 전 <span class="pg-c pg-miss"><b>✕</b></span>미제출 <span class="pg-c pg-today"><b>오늘</b></span>오늘 할 차례 <span class="pg-c pg-pre"><b>—</b></span>시작 전 <span class="pg-c pg-abs"><b>결석</b></span>승인된 결석(밀린 요일에서 빠짐)</div>';
   el.innerHTML=h;
 };
 function dftWeekBar(w){
