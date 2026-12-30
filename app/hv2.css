@@ -928,3 +928,4 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .dfr-rv{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;align-items:center;padding:5px 0;font-size:12.5px}.dfr-rv b{font-weight:700;color:#1A1010;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dfr-rv em{font-style:normal;font-weight:800;font-size:15px;color:#B0A0A0}.dfr-rv em.o{color:#1B6B3A}.dfr-rv em.t{color:#B8841A}.dfr-rv em.x{color:#B91C1C}
 .dfr-rv span:last-child{grid-column:2/4;font-size:11.5px;color:#7A6060}
+.dfa-rvrow .dfh-rt b,.dfa-rvrow .dfh-rt span{white-space:normal;overflow:visible;text-overflow:clip}
