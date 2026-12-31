@@ -14042,7 +14042,7 @@ var _masterAllMessages=[];
    MONO PLANNER 추가 기능 A — 모의고사 일정표 (선생님 등록 / 학생 조회·시간선택) + 투두 자동 연동
    ====================================================================== */
 var MPC = window.MPCore;
-function mpSrvNow(){
+function mpNow(){
   var now=new Date(); var kst=new Date(now.getTime()+(9*60+now.getTimezoneOffset())*60000);
   var min=kst.getHours()*60+kst.getMinutes(); if(kst.getHours()<4) min+=1440;
   return {today:getPlannerDate(), nowMin:min};
@@ -14071,7 +14071,7 @@ async function mpFetchSessions(uid){
 }
 function mpSessMap(list){ var m={}; list.forEach(function(s){ m[mpSessKey(s.examId,s.studentUid)]=s; }); return m; }
 function mpItems(sch,sessMap){
-  var n=mpSrvNow();
+  var n=mpNow();
   return sch.map(function(s){ var se=sessMap[mpSessKey(s.examId,s.studentUid)]||null; return {s:s, session:se, status:MPC.scheduleStatus(s,se,n.today,n.nowMin)}; });
 }
 function mpTimeStr(s){ var m=MPC.effStart(s); return m==null?'시간 미정':MPC.minToHHMM(m); }
@@ -14097,7 +14097,7 @@ window.mpStuNav=function(n){
 };
 function mpDrawStudent(){
   var host=document.getElementById('mp-sched-host'); if(!host) return;
-  var n=mpSrvNow(), items=mpItems(_mpStu.sch,_mpStu.sess);
+  var n=mpNow(), items=mpItems(_mpStu.sch,_mpStu.sess);
   var h='';
   if(!items.length){
     host.innerHTML='<div class="mp-card"><div class="mp-title">📅 모의고사 일정</div><div class="mp-sub" style="padding:14px 0;text-align:center">아직 등록된 모의고사 일정이 없어요</div></div>'; return;
@@ -14134,7 +14134,7 @@ function mpStuList(items,n){
 }
 /* 월간 (공용: 학생/선생님) */
 function mpMonthHtml(items,cursor,studentMode,navFn,clickFn){
-  var n=mpSrvNow(), ms=MPC.monthStart(cursor), me=MPC.monthEnd(cursor);
+  var n=mpNow(), ms=MPC.monthStart(cursor), me=MPC.monthEnd(cursor);
   var gs=MPC.weekStart(ms), ge=MPC.addDays(MPC.weekStart(me),6), days=MPC.rangeDates(gs,ge,50);
   var byDate={}; items.forEach(function(x){ (byDate[x.s.date]=byDate[x.s.date]||[]).push(x); });
   var h='<div class="mp-h" style="margin-bottom:6px"><button class="mp-btn sm" onclick="'+navFn+'(-1)"><i class="mpi mpi-chev-l"></i></button><b>'+cursor.slice(0,4)+'년 '+(+cursor.slice(5,7))+'월</b><button class="mp-btn sm" onclick="'+navFn+'(1)"><i class="mpi mpi-chev-r"></i></button></div>'
@@ -14191,7 +14191,7 @@ function mpBindDrag(){
 }
 window.mpStuDetail=function(id){
   var s=_mpStu.sch.find(function(x){return x.id===id;}); if(!s) return;
-  var n=mpSrvNow(), se=_mpStu.sess[mpSessKey(s.examId,s.studentUid)]||null, st=MPC.scheduleStatus(s,se,n.today,n.nowMin), ed=MPC.canStudentEdit(s,se,n.today,n.nowMin);
+  var n=mpNow(), se=_mpStu.sess[mpSessKey(s.examId,s.studentUid)]||null, st=MPC.scheduleStatus(s,se,n.today,n.nowMin), ed=MPC.canStudentEdit(s,se,n.today,n.nowMin);
   var cur=MPC.effStart(s);
   var h='<h3>'+mpE(s.examTitle)+'</h3><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">'+mpChip(st)+'<span class="mp-sub">'+mpDateLabel(s.date)+' · '+MPC.dDayLabel(s.date,n.today)+'</span></div>'
     +'<div class="mp-card" style="background:var(--surface2)"><div class="mp-sub">선생님이 정한 시간</div><b>'+(s.startMin!=null?MPC.minToHHMM(s.startMin):'미정')+'</b> <span class="mp-sub">· 시험 시간 '+(s.durationMin||'-')+'분</span></div>';
@@ -14212,7 +14212,7 @@ window.mpStuSaveFromInput=function(id){
 };
 window.mpStuSaveStart=async function(id,min){
   var s=_mpStu.sch.find(function(x){return x.id===id;}); if(!s) return;
-  var n=mpSrvNow(), se=_mpStu.sess[mpSessKey(s.examId,s.studentUid)]||null;
+  var n=mpNow(), se=_mpStu.sess[mpSessKey(s.examId,s.studentUid)]||null;
   var ed=MPC.canStudentEdit(s,se,n.today,n.nowMin); if(!ed.ok){ alert(ed.reason); mpDrawStudent(); return; }
   if(min!=null){
     var v=MPC.validateStudentStart(s,min,n.today,n.nowMin); if(!v.ok){ alert(v.reason); mpDrawStudent(); return; }
@@ -14314,7 +14314,7 @@ window.mpTFilter=function(v){ _mpT.filterUid=v; mpDrawTeacher(); };
 window.mpTPast=function(v){ _mpT.showPast=!!v; mpDrawTeacher(); };
 function mpDrawTeacher(){
   var host=document.getElementById('mp-tsched'); if(!host) return;
-  var n=mpSrvNow(); var sch=_mpT.sch.filter(function(s){return !_mpT.filterUid||s.studentUid===_mpT.filterUid;});
+  var n=mpNow(); var sch=_mpT.sch.filter(function(s){return !_mpT.filterUid||s.studentUid===_mpT.filterUid;});
   var items=mpItems(sch,_mpT.sess);
   var h='<div class="mp-card"><div class="mp-h"><div class="mp-title">📅 모의고사 일정표</div><div style="display:flex;gap:6px;flex-wrap:wrap">'
     +'<button class="mp-btn pri" onclick="mpOpenAuto()"><i class="mpi mpi-spark"></i>자동 배정</button><button class="mp-btn" onclick="mpOpenBulk()">+ 일정 일괄 등록</button><button class="mp-btn" onclick="mpOpenCancel()"><i class="mpi mpi-trash"></i>일정 일괄 취소</button></div></div>'
@@ -14545,7 +14545,7 @@ function mpCell(D,st,ex,n){
   return {sch:sch,se:se,status:status,score:score,refl:rc};
 }
 function mpBoardPrepare(){
-  var D=_mpB.data, n=mpSrvNow();
+  var D=_mpB.data, n=mpNow();
   D.schByKey={}; D.schByExam={}; D.sch.forEach(function(s){ D.schByKey[s.examId+'|'+s.studentUid]=s; (D.schByExam[s.examId]=D.schByExam[s.examId]||[]).push(s); });
   var ws=MPC.weekStart(n.today), we=MPC.addDays(ws,6);
   // 시험 후보: 배정(세션) 또는 일정이 있는 시험만
@@ -14626,7 +14626,7 @@ function mpCellTd(D,st,ex,n,dim){
 }
 window.mpBoardCell=function(uid,exId){ mpBoardStudent(uid); };
 window.mpBoardStudent=function(uid){
-  var D=_mpB.data, n=mpSrvNow(), st=D.students.find(function(s){return s.uid===uid;}); if(!st) return;
+  var D=_mpB.data, n=mpNow(), st=D.students.find(function(s){return s.uid===uid;}); if(!st) return;
   var rows=D.exams.map(function(e){ var c=mpCell(D,st,e,n); return c?{e:e,c:c}:null; }).filter(Boolean)
     .sort(function(a,b){ var da=a.c.sch?a.c.sch.date:'0'; var db2=b.c.sch?b.c.sch.date:'0'; return da<db2?1:-1; });
   var h='<h3>'+mpE(st.name)+' 시험 현황</h3>'+(rows.length?rows.map(function(x){
@@ -14635,7 +14635,7 @@ window.mpBoardStudent=function(uid){
   mpSheet(h);
 };
 window.mpBoardExam=function(examId){
-  var D=_mpB.data, n=mpSrvNow(), ex=D.exams.find(function(e){return e.id===examId;}); if(!ex) return;
+  var D=_mpB.data, n=mpNow(), ex=D.exams.find(function(e){return e.id===examId;}); if(!ex) return;
   var rows=D.students.map(function(st){ var c=mpCell(D,st,ex,n); return c?{st:st,c:c}:null; }).filter(Boolean);
   var cnt={done:0,notdone:0,refl:0}; rows.forEach(function(x){ if(x.c.status.key==='done'){cnt.done++; if(x.c.refl)cnt.refl++;} else cnt.notdone++; });
   var h='<h3>'+mpE(ex.title)+'</h3><div class="mp-sub" style="margin-bottom:8px">응시 완료 '+cnt.done+' / 미완료 '+cnt.notdone+' · 다음 걸음 작성 '+cnt.refl+'/'+cnt.done+'</div>'
@@ -14648,7 +14648,7 @@ window.mpBoardExam=function(examId){
   mpSheet(h);
 };
 window.mpBoardRemind=function(examId){
-  var D=_mpB.data, n=mpSrvNow(), ex=D.exams.find(function(e){return e.id===examId;});
+  var D=_mpB.data, n=mpNow(), ex=D.exams.find(function(e){return e.id===examId;});
   var uids=D.students.filter(function(st){var c=mpCell(D,st,ex,n); return c&&c.status.key!=='done';}).map(function(s){return s.uid;});
   if(!uids.length){ alert('알림 보낼 학생이 없어요.'); return; }
   if(!confirm(uids.length+'명에게 "'+ex.title+'" 응시 알림을 보낼까요?')) return;
@@ -14682,7 +14682,7 @@ window.buildTWatch=function(){ return Promise.resolve('<div id="mp-watch"><div c
 window.mpWatchInit=async function(){
   var host=document.getElementById('mp-watch'); if(!host) return;
   try{
-    var n=mpSrvNow(), start=MPC.addDays(n.today,-(_mpW.days-1));
+    var n=mpNow(), start=MPC.addDays(n.today,-(_mpW.days-1));
     var r=await Promise.all([loadStudentList(),
       getDocs(query(collection(db,'todos'),where('date','>=',start))),
       getDocs(query(collection(db,'planners'),where('date','>=',start))),
@@ -15642,7 +15642,7 @@ function mpaGradeTag(s){ var g=MPC.gradeShort(s.grade); return '<span class="mp-
 function mpaStarted(uid,examId){ var se=_mpT.sess[mpSessKey(examId,uid)]; return !!(se&&['in_progress','break','waiting','submitted','graded'].indexOf(se.status)>=0); }
 window.mpOpenAuto=function(){
   if(!_mpT.exams||!_mpT.exams.length){ alert('먼저 시험을 만들어 주세요.'); return; }
-  var n=mpSrvNow();
+  var n=mpNow();
   _mpA={step:1,sel:{},q:'',start:n.today,end:MPC.addDays(n.today,28),excluded:[],schoolStart:'19:00',late:'22:30',maxPer:2,maxSchool:1,vacation:false,pace:'even',order:'chrono',base:null,unplaced:[],ssel:{},sq:'',fsrc:'',fsub:'',fsch:'',fgr:'',fsc:'',view:'cal',incUn:false,pick:null,plans:null,lock:false,ov:null};
   var ov=mpSheet('<div id="mpa-root"></div>'); ov.firstChild.classList.add('mp-wide'); _mpA.ov=ov; mpaDraw();
 };
@@ -15725,7 +15725,7 @@ function mpaReadS2(){
   A.maxPer=+g('mpa-mp')||2; A.maxSchool=+g('mpa-ms')||1; A.pace=g('mpa-pace')||'even'; A.order=g('mpa-order')||'chrono'; A.vacation=!!(document.getElementById('mpa-vac')||{}).checked;
 }
 function mpaOpt(extra){
-  var A=_mpA, n=mpSrvNow(), exams=_mpT.exams.filter(function(e){return A.sel[e.id];}).map(mpaInfo);
+  var A=_mpA, n=mpNow(), exams=_mpT.exams.filter(function(e){return A.sel[e.id];}).map(mpaInfo);
   return Object.assign({exams:exams,start:A.start,end:A.end,today:n.today,nowMin:n.nowMin>=1440?1439:n.nowMin,schoolStart:MPC.hhmmToMin(A.schoolStart),late:MPC.hhmmToMin(A.late),excluded:A.excluded,maxPerDay:A.maxPer,maxPerDaySchool:A.maxSchool,vacation:A.vacation,pace:A.pace,order:A.order,school:false,existing:[],prefer:null},extra||{});
 }
 function mpaMakeBase(){ var r=MPC.autoPlan(mpaOpt()); _mpA.base=r.items; _mpA.unplaced=r.unplaced; _mpA.days=r.days; }
@@ -15868,7 +15868,7 @@ function mpaCalHtml(scope){
   if(P) P.existing.forEach(function(x){ (by[x.date]=by[x.date]||[]).push({k:'e',x:x}); });
   var all=items.map(function(i){return i.date;}).concat(P?P.existing.map(function(x){return x.date;}):[]).concat([A.start,A.end]).sort();
   var first=all[0]<A.start?A.start:all[0], last=all[all.length-1]; first=A.start<first?A.start:first;
-  var today=mpSrvNow().today, h='', m=first.slice(0,7);
+  var today=mpNow().today, h='', m=first.slice(0,7);
   var lastM=last.slice(0,7), guard=0;
   while(m<=lastM&&guard++<8){
     var ms=m+'-01', me=MPC.monthEnd(ms), gs=MPC.weekStart(ms<first?first:ms), ge=MPC.addDays(MPC.weekStart(me>last?last:me),6);
@@ -16003,7 +16003,7 @@ window.mpaSave=async function(){
 var _mpC=null; Object.defineProperty(window,'_mpC',{get:function(){return _mpC;},set:function(v){_mpC=v;},configurable:true});
 var MPC_OK={upcoming:1,today:1,late:1,overdue:1};
 function mpcRows(){
-  var n=mpSrvNow(), A=_mpC, q=(A.q||'').trim().toLowerCase(), sq=(A.sq||'').trim().toLowerCase(), rows=[], blocked=0;
+  var n=mpNow(), A=_mpC, q=(A.q||'').trim().toLowerCase(), sq=(A.sq||'').trim().toLowerCase(), rows=[], blocked=0;
   _mpT.sch.forEach(function(s){
     var se=_mpT.sess[mpSessKey(s.examId,s.studentUid)]||null, st=MPC.scheduleStatus(s,se,n.today,n.nowMin);
     var stu=_mpT.students.find(function(x){return x.uid===s.studentUid;})||{};
