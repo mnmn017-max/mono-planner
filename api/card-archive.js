@@ -13,6 +13,8 @@ function ensure() {
   admin.initializeApp({ credential: admin.credential.cert(JSON.parse(Buffer.from(b64, "base64").toString("utf-8"))) });
 }
 module.exports = async function handler(req, res) {
+  // 기준 시각 (/api/now → 여기로 연결): 기기마다 시계가 달라 종이 어긋나지 않게 서버 시각만 알려 줌(개인정보 없음)
+  if (req.query && req.query.now) { res.setHeader("Cache-Control", "no-store"); return res.status(200).json({ t: Date.now() }); }
   // Daily Finale 독서 API (/api/df → 여기로 연결: Vercel 함수 개수 제한 때문에 같은 함수에서 처리)
   if (req.query && req.query.df) return require("../lib/df.js")(req, res);
   // 보안 서버 기능 (/api/sec → 여기로 연결): 자동 상점·벌점 상쇄 등 학생 기기가 직접 쓰면 안 되는 기록

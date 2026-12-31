@@ -60,6 +60,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/api/now",
+      "destination": "/api/card-archive?now=1"
+    },
+    {
       "source": "/api/df",
       "destination": "/api/card-archive?df=1"
     },

@@ -15252,7 +15252,29 @@ window.mpOpenSaved=async function(id){
 var MP_TT={blocks:MPC.TT_DEFAULT.map(function(b){return Object.assign({},b);}),loaded:false,loadedAt:0,ctx:null,rung:null,first:true,draft:null,editing:false,lastIdx:null};
 function ttMode(){ try{ var m=localStorage.getItem('mp_tt_mode'); return (m==='silent'||m==='vibrate')?m:'sound'; }catch(e){ return 'sound'; } }
 function ttSaveMode(m){ try{ localStorage.setItem('mp_tt_mode',m); }catch(e){} }
-function ttKst(){ var n=new Date(), k=new Date(n.getTime()+(9*60+n.getTimezoneOffset())*60000); return k; }
+/* 서버 기준 시각: 기기마다 시계가 몇 초~몇 분씩 달라 종이 기기마다 다르게 울리던 문제 → 서버 시각과의 차이(offset)를 재서 모든 기기가 같은 시각을 씀 */
+var MP_CLK={off:0,at:0,busy:false};
+try{ var _co=JSON.parse(localStorage.getItem('mp_clk_off')||'null'); if(_co&&Math.abs(_co.o)<864e5) MP_CLK.off=_co.o; }catch(e){}
+function mpNow(){ return Date.now()+MP_CLK.off; }
+window.mpNow=mpNow;
+async function mpClockSync(){
+  if(MP_CLK.busy) return; MP_CLK.busy=true;
+  try{
+    var best=null;
+    for(var i=0;i<4;i++){
+      var t0=Date.now(), r=await fetch('/api/now?_='+t0,{cache:'no-store'}), t1=Date.now();
+      if(!r.ok) continue; var j=await r.json(); if(!j||typeof j.t!=='number') continue;
+      var rtt=t1-t0; if(!best||rtt<best.rtt) best={rtt:rtt,off:j.t-(t0+t1)/2};
+      if(rtt<120) break;
+    }
+    if(best&&best.rtt<3000){ MP_CLK.off=Math.round(best.off); MP_CLK.at=Date.now(); try{ localStorage.setItem('mp_clk_off',JSON.stringify({o:MP_CLK.off,at:MP_CLK.at})); }catch(e){} }
+  }catch(e){}
+  MP_CLK.busy=false;
+}
+mpClockSync();
+setInterval(function(){ if(!document.hidden) mpClockSync(); },10*60*1000);
+document.addEventListener('visibilitychange',function(){ if(!document.hidden&&Date.now()-MP_CLK.at>60000) mpClockSync(); });
+function ttKst(){ var n=new Date(mpNow()), k=new Date(n.getTime()+(9*60+n.getTimezoneOffset())*60000); return k; }
 function ttNowSec(){ var k=ttKst(); return k.getHours()*3600+k.getMinutes()*60+k.getSeconds(); }
 function ttDateKey(){ var k=ttKst(); return k.getFullYear()+'-'+(k.getMonth()+1)+'-'+k.getDate(); }
 function ttClock(){ var k=ttKst(); function p(x){return (x<10?'0':'')+x;} return p(k.getHours())+':'+p(k.getMinutes())+':'+p(k.getSeconds()); }
@@ -15333,7 +15355,8 @@ function MP_ttTick(){
   }
   MP_TT.first=false;
 }
-setInterval(function(){ try{ MP_ttTick(); }catch(e){ console.warn('[시간표 tick]',e); } },1000);
+/* 1초 간격이 기기마다 아무 때나 시작되면 최대 1초씩 어긋남 → 매번 '서버 시각 기준 다음 정각 초'에 맞춰 실행 */
+(function ttLoop(){ try{ MP_ttTick(); }catch(e){ console.warn('[시간표 tick]',e); } setTimeout(ttLoop, 1000-(mpNow()%1000)+15); })();
 
 /* 시계: 시험 화면의 시계와 같은 디자인(아이디만 다름) */
 function ttClockSvg(){
