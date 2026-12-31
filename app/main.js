@@ -17918,11 +17918,19 @@ window.dftAsRender=function(){
       +'</div><div class="dft-itb"><button type="button" class="dfs-b1" onclick="dftAsCreate()">평가 열기</button></div></section>';
   }
   h+='<div class="dft-cards dft-ascards">'+(j.list||[]).map(function(a){
-    var now=j.now||Date.now(), st=a.published?'결과 공개':now<a.start?'시작 전':now>a.end?'마감':'응시 중';
+    var now=j.now||Date.now();
     var done=a.subs.filter(function(x){ return x.status!=='started'; });
-    return '<section class="dft-ck"><div class="dft-ckh"><b>'+dfE(a.name)+'</b><span>'+dfE(a.grade)+' · '+dfE(a.type)+' · '+a.minutes+'분 · '+dftDT(a.start)+' ~ '+dftDT(a.end)+'</span><span class="dft-st '+(a.published?'ok':st==='응시 중'?'auto':'')+'">'+st+'</span></div>'
+    var live=a.subs.filter(function(x){ return x.status==='started'&&!x.expired; });
+    var tg=(a.uids&&a.uids.length)?a.uids:(j.students||[]).filter(function(s){ return s.dfGrade===a.grade&&!s.dfOff; }).map(function(s){ return s.uid; });
+    var allDone=tg.length&&tg.every(function(u){ return done.some(function(x){ return x.uid===u; }); });
+    var st=a.published?'결과 공개':now<a.start?'시작 전':now>a.end?'마감':live.length?'응시 중 '+live.length+'명':allDone?'전원 제출 · 마감하면 결과 공개':'응시 기간 (~'+dftDT(a.end)+')';
+    var nameOf={}; (j.students||[]).forEach(function(s){ nameOf[s.uid]=s.name; });
+    var notYet=a.published?[]:tg.filter(function(u){ return !a.subs.some(function(x){ return x.uid===u; }); });
+    var rowSt=function(x){ if(x.status!=='started') return '<b class="dft-as-ok">제출</b>'+(x.proxy?' · 대리':''); if(x.expired) return '<b class="dft-as-ex">시간 종료 · 미제출</b>'; return '<b class="dft-as-run">응시 중</b> · '+Math.max(0,Math.ceil((x.deadline-now)/60000))+'분 남음'; };
+    return '<section class="dft-ck"><div class="dft-ckh"><b>'+dfE(a.name)+'</b><span>'+dfE(a.grade)+' · '+dfE(a.type)+' · '+a.minutes+'분 · '+dftDT(a.start)+' ~ '+dftDT(a.end)+'</span><span class="dft-st '+(a.published?'ok':live.length?'auto':'')+'">'+st+'</span></div>'
       +'<div class="dft-note">'+dfE((a.setA||'').replace(/_/g,' '))+(a.setB?' / B형 대체':'')+' · 제출 '+done.length+'명'+(a.uids&&a.uids.length?' · 대상 '+a.uids.length+'명':'')+'</div>'
-      +(a.subs.length?'<table class="dft-t dft-ast"><thead><tr><th>학생</th><th>세트</th><th>상태</th><th>점수</th><th>시간</th>'+(a.type==='입학 진단'?'<th>숙련도</th>':'')+'</tr></thead><tbody>'+a.subs.map(function(x){ return '<tr><th>'+dfE(x.name)+'</th><td>'+(/B형/.test(x.setName||'')?'B형'+(x.swapped?' (노출)':''):'A형')+'</td><td>'+(x.status==='started'?'응시 중':'제출')+(x.proxy?' · 대리':'')+'</td><td>'+(x.status==='started'?'-':x.score+'/'+x.total)+'</td><td>'+(x.time!=null?x.time+'분':'-')+'</td>'+(a.type==='입학 진단'?'<td>'+dfE(x.level||'-')+'</td>':'')+'</tr>'; }).join('')+'</tbody></table>':'')
+      +(a.subs.length||notYet.length?'<table class="dft-t dft-ast"><thead><tr><th>학생</th><th>세트</th><th>상태</th><th>점수</th><th>시간</th>'+(a.type==='입학 진단'?'<th>숙련도</th>':'')+'<th></th></tr></thead><tbody>'+a.subs.map(function(x){ return '<tr><th>'+dfE(x.name)+'</th><td>'+(/B형/.test(x.setName||'')?'B형'+(x.swapped?' (노출)':''):'A형')+'</td><td>'+rowSt(x)+'</td><td>'+(x.status==='started'?'-':x.score+'/'+x.total)+'</td><td>'+(x.time!=null?x.time+'분':'-')+'</td>'+(a.type==='입학 진단'?'<td>'+dfE(x.level||'-')+'</td>':'')+'<td>'+(x.status!=='started'?'<button type="button" class="dft-as-rb" onclick="dftAsResult(\''+a.id+'\',\''+x.uid+'\')">결과 보기</button>':'')+'</td></tr>'; }).join('')+notYet.map(function(u){ return '<tr class="dft-as-ny"><th>'+dfE(nameOf[u]||'학생')+'</th><td>-</td><td>아직 안 봄</td><td>-</td><td>-</td>'+(a.type==='입학 진단'?'<td>-</td>':'')+'<td></td></tr>'; }).join('')+'</tbody></table>':'')
+      +(a.published&&done.length?'<div class="dft-note">결과는 학생 이름 옆 \'결과 보기\'에서 볼 수 있어요. 점수는 성적 탭에도 \'Daily Finale '+dfE(a.name)+'\'(자동채점)으로 저장돼요.</div>':'')
       +'<div class="dft-itb">'+(a.published?'':'<button type="button" class="dfs-b2" onclick="dftAsPublish(\''+a.id+'\')">지금 마감하고 결과 공개</button>')+(done.length?'':'<button type="button" class="dfs-b2" onclick="dftAsDelete(\''+a.id+'\')">지우기</button>')+'</div></section>';
   }).join('')+'</div>';
   el.innerHTML=h;
@@ -17937,6 +17945,25 @@ window.dftAsCreate=function(){
     .then(function(){ dfToast('평가를 열었어요. 학생 홈에 응시 카드가 떠요'); dftLoad(); }).catch(function(e){ dfToast(e.message); });
 };
 window.dftAsPublish=function(id){ dfApi('asPublish',{id:id, close:true}).then(function(r){ dfToast('결과를 공개했어요 · 성적 '+r.n+'건 저장'); dftLoad(); }).catch(function(e){ dfToast(e.message); }); };
+window.dftAsResult=function(id,uid){
+  var ov=document.createElement('div'); ov.className='dft-rs-ov'; ov.innerHTML='<div class="dft-rs" role="dialog" aria-label="평가 결과"><div class="dfs-msg">결과를 불러오는 중…</div></div>';
+  ov.addEventListener('click',function(e){ if(e.target===ov||e.target.closest('[data-rs-x]')) ov.remove(); }); document.body.appendChild(ov);
+  var C='①②③④⑤', ch=function(v){ return v>=1&&v<=5?C.charAt(v-1):(v||'-'); };
+  dfApi('asResult',{id:id,uid:uid}).then(function(r){
+    var rate=r.total?Math.round(r.score/r.total*100):0, mins=r.startedAt&&r.submittedAt?Math.round((r.submittedAt-r.startedAt)/60000):null;
+    var srcName=function(s){ var m=/^G(\d)-(\d{4})(\d\d)-(\d+)/.exec(s||''); return m?(m[2]+'년 '+Number(m[3])+'월 고'+m[1]+' 기출'):(s||''); };
+    var groups=[], gi={}; (r.mcq||[]).forEach(function(m){ var k=m.src||''; if(gi[k]==null){ gi[k]=groups.length; groups.push({src:k,qs:[]}); } groups[gi[k]].qs.push(m); });
+    var wrong=(r.mcq||[]).filter(function(m){ return !m.correct; });
+    var mk=function(m){ return m.correct?'<i class="o">○</i>':m.unknown?'<i class="u">?</i>':'<i class="x">✕</i>'; };
+    var h='<div class="dft-rs-h"><div><b>'+dfE(r.name)+'</b><span>'+dfE(r.assess.name)+' · '+dfE(r.assess.grade)+' · '+(/B형|_2회$/.test(r.setName||'')?'B형':'A형')+(r.swapped?' (A형 지문을 본 적 있어 B형으로)':'')+'</span></div><button type="button" data-rs-x aria-label="닫기">✕</button></div>'
+      +'<div class="dft-rs-k"><div><span>점수</span><b>'+r.score+'<small> / '+r.total+'</small></b></div><div><span>정답률</span><b>'+rate+'%</b></div>'+(r.assess.type==='입학 진단'?'<div><span>숙련도</span><b>'+dfE(r.level||'-')+'</b></div>':'')+'<div><span>걸린 시간</span><b>'+(mins!=null?mins+'분':'-')+'<small> / '+r.assess.minutes+'분</small></b></div></div>'
+      +'<div class="dft-rs-w"><span>틀린 문항</span>'+(wrong.length?wrong.map(function(m){ return '<em>'+m.no+'번'+(m.unknown?' (모름)':'')+'</em>'; }).join(''):'<em class="ok">없음</em>')+'</div>'
+      +groups.map(function(g,i){ return '<div class="dft-rs-g"><div class="dft-rs-gt">지문 '+(i+1)+' <small>'+dfE(srcName(g.src))+'</small><span>'+g.qs.filter(function(m){ return m.correct; }).length+' / '+g.qs.length+'</span></div><table class="dft-t"><thead><tr><th>번호</th><th>채점</th><th>고른 답</th><th>정답</th></tr></thead><tbody>'
+        +g.qs.map(function(m){ return '<tr class="'+(m.correct?'':'bad')+'"><th>'+m.no+'</th><td>'+mk(m)+'</td><td>'+(m.unknown?'모름':m.choice?ch(m.choice):'무응답')+'</td><td>'+ch(m.answer)+'</td></tr>'; }).join('')+'</tbody></table></div>'; }).join('')
+      +'<div class="dft-note">'+(r.assess.published?'학생에게 점수가 공개됐고, 성적 탭에 자동채점으로 저장돼 있어요.':'아직 마감 전이에요. 마감하면 학생에게 점수가 열리고 성적 탭에 저장돼요.')+' 정답은 선생님 화면에서만 보여요.</div>';
+    ov.querySelector('.dft-rs').innerHTML=h;
+  }).catch(function(e){ ov.querySelector('.dft-rs').innerHTML='<div class="dfs-msg">'+dfE(e.message)+'</div><button type="button" data-rs-x class="dfs-b2">닫기</button>'; });
+};
 window.dftAsDelete=function(id){ dfApi('asDelete',{id:id}).then(function(){ dfToast('지웠어요'); dftLoad(); }).catch(function(e){ dfToast(e.message); }); };
 
 /* 시험관리 안의 [시험 | Daily Finale 독서] 전환 — 독서는 사이드바에 따로 두지 않음 */

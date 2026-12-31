@@ -71,7 +71,8 @@
       f.getDocs(f.query(f.collection(f.db, 'todos'), f.where('date', '==', td))),
       f.getDocs(f.query(f.collection(f.db, 'wordAssign'), f.where('date', '==', td))).catch(function () { return null; }),
       (window.dfApi ? window.dfApi('status', {}).catch(function () { return null; }) : Promise.resolve(null)),
-      loadTT()
+      loadTT(),
+      f.getDocs(f.query(f.collection(f.db, 'examSessions'), f.where('status', 'in', ['waiting', 'in_progress', 'break']))).catch(function () { return null; })
     ]).then(function (r) {
       var students = (r[0] || []).filter(function (s) { return !s.graduated && !s.suspended; });
       var byUid = {}; students.forEach(function (s) { byUid[s.uid] = s; });
@@ -83,6 +84,11 @@
         if (s > 0) secs[t.uid] = (secs[t.uid] || 0) + s;
         if (t.timerRunning && typeof t.timerStartedAtMs === 'number' && now - t.timerStartedAtMs < 16 * 3600e3) run[t.uid] = 1;
       });
+      /* 시험·평가 응시 중인 학생은 타이머를 안 켜도 '공부 중' (선생님 홈에서 빠지던 문제) */
+      var testing = {};
+      if (r[6]) r[6].docs.forEach(function (d) { var x = d.data(); if (!mine(x) || !byUid[x.studentUid]) return; if (typeof x.deadlineMs === 'number' && x.deadlineMs < now) return; testing[x.studentUid] = x.status === 'waiting' ? '시험 대기' : '시험 응시 중'; });
+      if (r[4] && r[4].testing) Object.keys(r[4].testing).forEach(function (u) { if (byUid[u]) testing[u] = '평가 응시 중'; });
+      Object.keys(testing).forEach(function (u) { run[u] = 1; });
       /* 단어 Test (오늘 배정분) */
       var w = { total: 0, done: 0, re: [], miss: [] };
       if (r[3]) {
@@ -102,7 +108,7 @@
           df.total++; if ((j.subs[s.uid] || {})[DAYS[pw.dIdx]]) df.done++; else df.miss.push(s.uid);
         });
       }
-      T.data = { students: students, byUid: byUid, planned: planned, secs: secs, run: run, word: w, df: df, blocks: r[5] || [] };
+      T.data = { students: students, byUid: byUid, planned: planned, secs: secs, run: run, testing: testing, word: w, df: df, blocks: r[5] || [] };
       T.at = Date.now(); T.loading = false; return T.data;
     }).catch(function (e) { T.loading = false; throw e; });
     return T.loading;
@@ -317,7 +323,7 @@
     }
     /* 학생 상태 */
     var lanes = [
-      ['공부 중', 'var(--green)', running.map(function (s) { return [s, hms(D.secs[s.uid] || 0)]; })],
+      ['공부 중', 'var(--green)', running.map(function (s) { return [s, (D.testing || {})[s.uid] || hms(D.secs[s.uid] || 0)]; })],
       ['외출', 'var(--burg)', g.late.map(function (x) { return [by[x.uid] || { name: x.name, uid: x.uid }, x.lateMin + '분 늦음', 1]; }).concat(g.out.map(function (x) { return [by[x.uid] || { name: x.name, uid: x.uid }, x.early ? '조퇴' : '~' + x.outE]; }))],
       ['결석', 'var(--navy)', g.abs.map(function (x) { return [by[x.uid] || { name: x.name, uid: x.uid }, x.academy]; })],
       ['쉬는 중', 'var(--gold)', D.students.filter(function (s) { return !D.run[s.uid] && !outU[s.uid] && !absU[s.uid] && !goneU[s.uid] && (D.secs[s.uid] > 0); }).map(function (s) { return [s, hms(D.secs[s.uid] || 0)]; })],
