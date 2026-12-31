@@ -971,3 +971,4 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .dft-rs-g{margin-bottom:12px}.dft-rs-gt{display:flex;gap:8px;align-items:baseline;font-weight:700;margin-bottom:6px}.dft-rs-gt small{font-weight:500;color:#7A6E70}.dft-rs-gt span{margin-left:auto;font-size:12px}
 .dft-rs .dft-t{width:100%}.dft-rs .dft-t td,.dft-rs .dft-t th{text-align:center}.dft-rs tr.bad{background:#FFF6F5}
 .dft-rs i{font-style:normal;font-weight:800}.dft-rs i.o{color:#2E7D4F}.dft-rs i.x{color:#B3261E}.dft-rs i.u{color:#8A5A00}
+.dft-rs .dft-t{min-width:0;table-layout:fixed}.dft-rs{overflow-x:hidden}

@@ -17951,7 +17951,7 @@ window.dftAsResult=function(id,uid){
   var C='①②③④⑤', ch=function(v){ return v>=1&&v<=5?C.charAt(v-1):(v||'-'); };
   dfApi('asResult',{id:id,uid:uid}).then(function(r){
     var rate=r.total?Math.round(r.score/r.total*100):0, mins=r.startedAt&&r.submittedAt?Math.round((r.submittedAt-r.startedAt)/60000):null;
-    var srcName=function(s){ var m=/^G(\d)-(\d{4})(\d\d)-(\d+)/.exec(s||''); return m?(m[2]+'년 '+Number(m[3])+'월 고'+m[1]+' 기출'):(s||''); };
+    var srcName=function(s){ var m=/^G(\d)-(\d{4})(\d\d)-(?:[A-Z]-)?(\d+)/.exec(s||''); return m?(m[2]+'년 '+Number(m[3])+'월 고'+m[1]+' 기출'):(s||''); };
     var groups=[], gi={}; (r.mcq||[]).forEach(function(m){ var k=m.src||''; if(gi[k]==null){ gi[k]=groups.length; groups.push({src:k,qs:[]}); } groups[gi[k]].qs.push(m); });
     var wrong=(r.mcq||[]).filter(function(m){ return !m.correct; });
     var mk=function(m){ return m.correct?'<i class="o">○</i>':m.unknown?'<i class="u">?</i>':'<i class="x">✕</i>'; };
