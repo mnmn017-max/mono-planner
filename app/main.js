@@ -17908,13 +17908,13 @@ window.dftAsRender=function(){
   else {
     h+='<section class="dft-box dft-asnew"><div class="dft-bt">새 평가 열기</div><div class="dft-asf">'
       +'<label><span>종류</span><select onchange="DFT.asForm.type=this.value;dftAsRender()">'+['성과평가','입학 진단'].map(function(t){ return '<option'+(f.type===t?' selected':'')+'>'+t+'</option>'; }).join('')+'</select></label>'
-      +'<label><span>학년</span><select onchange="DFT.asForm.grade=this.value;dftAsRender()">'+['고1','고2','고3'].map(function(g){ return '<option'+(f.grade===g?' selected':'')+'>'+g+'</option>'; }).join('')+'</select></label>'
+      +'<label><span>학년</span><select onchange="DFT.asForm.grade=this.value;DFT.asForm.who={};dftAsRender()">'+['고1','고2','고3'].map(function(g){ return '<option'+(f.grade===g?' selected':'')+'>'+g+'</option>'; }).join('')+'</select></label>'
       +'<label><span>세트</span><select id="dft-as-set">'+kindSets.filter(function(n){ return !/B형$/.test(n); }).map(function(n){ return '<option value="'+dfE(n)+'">'+dfE(n.replace(/_/g,' '))+'</option>'; }).join('')+'</select></label>'
       +'<label><span>이름</span><input id="dft-as-name" type="text" maxlength="40" value="'+(f.type==='입학 진단'?'입학 진단':'S1 시즌 초 성과평가')+'"></label>'
       +'<label><span>시작</span><input id="dft-as-start" type="datetime-local" value="'+f.start+'"></label>'
       +'<label><span>응시 기간</span><select id="dft-as-hours">'+[[3,'3시간'],[24,'하루'],[72,'3일'],[168,'1주']].map(function(x){ return '<option value="'+x[0]+'"'+(f.hours===x[0]?' selected':'')+'>'+x[1]+'</option>'; }).join('')+'</select></label>'
       +'<label><span>시간</span><input id="dft-as-min" type="number" min="10" max="120" value="35"></label>'
-      +'<label class="dft-asw"><span>대상</span><select id="dft-as-who" multiple size="4">'+(j.students||[]).filter(function(s){ return s.dfGrade===f.grade && !s.dfOff; }).map(function(s){ return '<option value="'+s.uid+'">'+dfE(s.name)+'</option>'; }).join('')+'</select><em>아무도 고르지 않으면 '+f.grade+' 전체</em></label>'
+      +'<div class="dft-asw dft-who"><span>대상 <b id="dft-who-n">'+Object.keys(f.who||{}).length+'명</b></span><input id="dft-who-q" type="search" placeholder="학생 이름 검색" autocomplete="off" oninput="dftWhoDraw()"><div id="dft-who-list" class="dft-who-list"></div><em>아무도 고르지 않으면 '+f.grade+' Daily Finale 학생 전체가 대상이에요. 학년이 비어 있는 학생을 고르면 Daily Finale '+f.grade+'로 등록되고 본교재는 다음 주 월요일부터 시작돼요.</em></div>'
       +'</div><div class="dft-itb"><button type="button" class="dfs-b1" onclick="dftAsCreate()">평가 열기</button></div></section>';
   }
   h+='<div class="dft-cards dft-ascards">'+(j.list||[]).map(function(a){
@@ -17934,15 +17934,31 @@ window.dftAsRender=function(){
       +'<div class="dft-itb">'+(a.published?'':'<button type="button" class="dfs-b2" onclick="dftAsPublish(\''+a.id+'\')">지금 마감하고 결과 공개</button>')+(done.length?'':'<button type="button" class="dfs-b2" onclick="dftAsDelete(\''+a.id+'\')">지우기</button>')+'</div></section>';
   }).join('')+'</div>';
   el.innerHTML=h;
+  if (document.getElementById('dft-who-list')) dftWhoDraw();
+};
+/* 대상 학생 고르기: 이름 검색 + 체크 (검색으로 숨겨진 학생도 고른 상태는 유지) */
+window.dftWhoDraw=function(){
+  var f=DFT.asForm, j=DFT.as, box=document.getElementById('dft-who-list'); if(!box||!j) return;
+  f.who=f.who||{};
+  var q=((document.getElementById('dft-who-q')||{}).value||'').replace(/\s+/g,'');
+  var all=(j.students||[]).filter(function(s){ return !q || (s.name||'').replace(/\s+/g,'').indexOf(q)!==-1 || f.who[s.uid]; });
+  var rank=function(s){ return f.who[s.uid]?0:(s.dfGradeSet&&s.dfGrade===f.grade&&!s.dfOff)?1:!s.dfGradeSet?2:3; };
+  all.sort(function(a,b){ return rank(a)-rank(b) || (a.name||'').localeCompare(b.name||'','ko'); });
+  if (!q) all=all.filter(function(s){ return rank(s)<=1; });
+  box.innerHTML=all.length?all.map(function(s){
+    var other=s.dfGradeSet&&s.dfGrade!==f.grade, tag=!s.dfGradeSet?'<i class="new">학년 미지정</i>':other?'<i class="oth">DF '+dfE(s.dfGrade)+'</i>':s.dfOff?'<i class="oth">DF 끔</i>':'';
+    return '<label class="dft-who-i'+(f.who[s.uid]?' on':'')+(other?' dis':'')+'"><input type="checkbox" data-u="'+s.uid+'"'+(f.who[s.uid]?' checked':'')+(other?' disabled':'')+'><span>'+dfE(s.name)+'</span>'+(s.grade?'<small>'+dfE(String(s.grade).replace('고등학교 ','고').replace('학년',''))+'</small>':'')+tag+'</label>';
+  }).join(''):'<div class="dft-who-empty">'+(q?'\''+dfE(q)+'\' 학생이 없어요':f.grade+' Daily Finale 학생이 없어요 · 이름으로 검색해 보세요')+'</div>';
+  box.querySelectorAll('input[data-u]').forEach(function(c){ c.onchange=function(){ if(c.checked) f.who[c.dataset.u]=1; else delete f.who[c.dataset.u]; c.closest('label').classList.toggle('on',c.checked); var n=document.getElementById('dft-who-n'); if(n) n.textContent=Object.keys(f.who).length+'명'; }; });
 };
 window.dftAsCreate=function(){
   var f=DFT.asForm, setA=(document.getElementById('dft-as-set')||{}).value; if(!setA){ dfToast('세트를 골라 주세요'); return; }
   var setB=setA.replace(/A형$/,'B형'); if (setB===setA) setB=setA.replace(/_1회$/,'_2회'); if (setB===setA) setB=null;
   var start=new Date(document.getElementById('dft-as-start').value).getTime(); var hours=Number(document.getElementById('dft-as-hours').value);
-  var who=[].slice.call(document.getElementById('dft-as-who').selectedOptions||[]).map(function(o){ return o.value; });
+  var who=Object.keys(f.who||{});
   f.start=document.getElementById('dft-as-start').value; f.hours=hours;
   dfApi('asCreate',{name:document.getElementById('dft-as-name').value, grade:f.grade, setA:setA, setB:setB, minutes:Number(document.getElementById('dft-as-min').value)||35, start:start, end:start+hours*3600000, uids:who})
-    .then(function(){ dfToast('평가를 열었어요. 학생 홈에 응시 카드가 떠요'); dftLoad(); }).catch(function(e){ dfToast(e.message); });
+    .then(function(r){ f.who={}; dfToast('평가를 열었어요. 학생 홈에 응시 카드가 떠요'+(r&&r.registered&&r.registered.length?' · '+r.registered.join(', ')+' Daily Finale '+f.grade+' 등록(본교재 '+r.startFrom.slice(5).replace('-','/')+' 시작)':'')); dftLoad(); }).catch(function(e){ dfToast(e.message); });
 };
 window.dftAsPublish=function(id){ dfApi('asPublish',{id:id, close:true}).then(function(r){ dfToast('결과를 공개했어요 · 성적 '+r.n+'건 저장'); dftLoad(); }).catch(function(e){ dfToast(e.message); }); };
 window.dftAsResult=function(id,uid){

@@ -241,7 +241,7 @@
   }
   EXH.invalidate = function () { Dts = 0; };
 
-  function stOk(x) { return T.status === 'all' ? true : x.st === T.status; }
+  function stOk(x) { if (T.q) return true; /* 검색할 때는 진행 중·완료·보관 모두에서 찾음 (완료된 시험이 검색에 안 나오던 문제) */ return T.status === 'all' ? true : x.st === T.status; }
   function qOk(x) { if (!T.q) return true; var q = norm(T.q); return norm(x.title).indexOf(q) !== -1 || norm(x.subj).indexOf(q) !== -1 || norm(x.src).indexOf(q) !== -1; }
   function visible(list) { return list.filter(function (x) { return stOk(x) && qOk(x); }); }
 
