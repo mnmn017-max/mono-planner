@@ -18190,7 +18190,7 @@ function vtRepHtml(r,teacher){
   var d=new Date(r.submittedAt||Date.now()), mon=d.getMonth()+1;
   var DATE=d.getFullYear()+'. '+String(mon).padStart(2,'0')+'. '+String(d.getDate()).padStart(2,'0');
   var g=String(r.grade||''), gm=/(중|고)[^0-9]*(\d)/.exec(g), GR=g;
-  if (gm){ var lvl=gm[1]==='중'?'중':'고', yr=Number(gm[2]); GR=([11,12,1,2].indexOf(mon)>=0?'예비'+(lvl==='중'&&yr===3?'고1':lvl+(yr+1)):lvl+yr); }
+  if (gm){ var lvl=gm[1]==='중'?'중':'고', yr=Number(gm[2]); GR=([11,12,1,2].indexOf(mon)>=0?'예비'+(lvl==='중'&&yr===3?'고1':lvl==='고'&&yr===3?'고3':lvl+(yr+1)):lvl+yr); }
   var isG3=/예비고3|^고3/.test(GR);
   // 상담 메모
   var M=[];
