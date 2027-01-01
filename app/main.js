@@ -18154,7 +18154,7 @@ function dfRepHtml(r){
 /* ---------- 멘토즈 영단어 레벨 Test(배치 테스트) 결과지 : 예전 결과지와 같은 디자인, A4 1쪽 ---------- */
 window.vtReport=function(sessionId){
   var ov=document.createElement('div'); ov.className='dfrp-ov';
-  ov.innerHTML='<div class="dfrp-bar vt"><b>배치 테스트 결과지</b><label class="dfrp-t">담당 선생님 <input type="text" value="강경호" maxlength="10"></label><span class="dfrp-msg">결과지를 만드는 중…</span><button type="button" class="dfrp-print" disabled>인쇄 · PDF 저장</button><button type="button" class="dfrp-x" aria-label="닫기">✕</button></div><div class="dfrp-wrap"><iframe class="dfrp-fr" title="배치 테스트 결과지"></iframe></div>';
+  ov.innerHTML='<div class="dfrp-bar vt"><b>배치 테스트 결과지</b><label class="dfrp-t">담당 선생님 <input type="text" value="강경호" maxlength="10"></label><label class="dfrp-t">시작 레벨 <select class="vt-st" disabled><option value="0">자동</option><option value="1">LEVEL 1</option><option value="2">LEVEL 2</option><option value="3">LEVEL 3</option><option value="4">LEVEL 4</option></select></label><span class="dfrp-msg">결과지를 만드는 중…</span><button type="button" class="dfrp-print" disabled>인쇄 · PDF 저장</button><button type="button" class="dfrp-x" aria-label="닫기">✕</button></div><div class="dfrp-wrap"><iframe class="dfrp-fr" title="배치 테스트 결과지"></iframe></div>';
   document.body.appendChild(ov);
   ov.querySelector('.dfrp-x').onclick=function(){ ov.remove(); };
   var fr=ov.querySelector('.dfrp-fr'), R=null, ti=ov.querySelector('.dfrp-t input');
@@ -18165,7 +18165,13 @@ window.vtReport=function(sessionId){
   dfApi('vtReport',{sessionId:sessionId}).then(function(r){
     if(!r.meta) throw new Error('레벨 Test 문항 정보가 아직 올라가지 않았어요');
     if(!r.answers||!r.answers.length) throw new Error('아직 채점된 답안이 없어요');
-    R=r; draw(); ov.querySelector('.dfrp-msg').textContent='A4 1쪽 · 인쇄 창에서 \'PDF로 저장\'을 고르면 파일로 받을 수 있어요';
+    R=r; var sel=ov.querySelector('.vt-st');
+    var autoLv=function(){ var sc={1:0,2:0,3:0,4:0},ok={}; r.answers.forEach(function(x){ ok[x.no]=x.ok; }); r.meta.items.forEach(function(q){ if(ok[q.n]) sc[q.lv]++; }); return vtLevelPlan(sc,r.meta.pass||12).start; }();
+    sel.options[0].textContent='자동 (LEVEL '+autoLv+')'; sel.value=String(r.start||0); sel.disabled=false;
+    sel.onchange=function(){ var v=Number(sel.value), prev=R.start||0; sel.disabled=true;
+      dfApi('vtSetStart',{sessionId:sessionId,start:v}).then(function(){ R.start=v||null; draw(); dfToast(v?'시작 레벨을 LEVEL '+v+'로 정했어요':'시험 결과대로 시작 레벨을 정해요'); })
+        .catch(function(e){ sel.value=String(prev); dfToast(e.message||'저장하지 못했어요'); }).then(function(){ sel.disabled=false; }); };
+    draw(); ov.querySelector('.dfrp-msg').textContent='A4 1쪽 · 인쇄 창에서 \'PDF로 저장\'을 고르면 파일로 받을 수 있어요';
     var pb=ov.querySelector('.dfrp-print'); pb.disabled=false; pb.onclick=function(){ try{ fr.contentWindow.focus(); fr.contentWindow.print(); }catch(e){ dfToast('인쇄 창을 열지 못했어요'); } };
   }).catch(function(e){ ov.querySelector('.dfrp-msg').textContent=e.message; });
 };
@@ -18180,13 +18186,13 @@ function vtLevelPlan(sc,pass){
   return {start:start, recheck:recheck, allPass:[1,2,3,4].every(function(l){ return sc[l]>=pass; })};
 }
 function vtRepHtml(r,teacher){
-  var E=function(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+  var J=function(n,a,b){ return (Number(n)===1||Number(n)===3)?a:b; }; var E=function(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
   var LVC={1:'#5E8A6E',2:'#4F74A3',3:'#9C7A45',4:'#A35F5F'}, LVN={1:'기초 필수',2:'고교 기본',3:'고교 심화',4:'수능 완성'};
   var items=r.meta.items, pass=r.meta.pass||12, byN={}; items.forEach(function(q){ byN[q.n]=q; });
   var ans={}; r.answers.forEach(function(a){ ans[a.no]=a; });
   var sc={1:0,2:0,3:0,4:0}, tot={1:0,2:0,3:0,4:0}, unk={1:0,2:0,3:0,4:0}, wrong=[];
   items.forEach(function(q){ var a=ans[q.n]; tot[q.lv]++; if(a&&a.ok) sc[q.lv]++; else { wrong.push(q); if(!a||a.s==null||a.s===5) unk[q.lv]++; } });
-  var plan=vtLevelPlan(sc,pass), S=plan.start;
+  var plan=vtLevelPlan(sc,pass), S=plan.start; var AUTO=S, OV=(r.start>=1&&r.start<=4&&r.start!==S)?r.start:0; if(OV) S=OV;
   var d=new Date(r.submittedAt||Date.now()), mon=d.getMonth()+1;
   var DATE=d.getFullYear()+'. '+String(mon).padStart(2,'0')+'. '+String(d.getDate()).padStart(2,'0');
   var g=String(r.grade||''), gm=/(중|고)[^0-9]*(\d)/.exec(g), GR=g;
@@ -18194,21 +18200,32 @@ function vtRepHtml(r,teacher){
   var isG3=/예비고3|^고3/.test(GR);
   // 상담 메모
   var M=[];
+  if (OV){
+    var pl=[1,2,3,4].filter(function(l){ return l<S && sc[l]>=pass; });
+    if (pl.length) M.push('<b>'+pl.map(function(l){ return 'LEVEL '+l+' '+sc[l]+'점'; }).join(', ')+'으로 통과</b>해 '+(S>=3?'고교 어휘의 기본은 갖춰져 있습니다.':'기초 어휘는 갖춰져 있습니다.'));
+    if (OV<AUTO){
+      M.push('<b>LEVEL '+S+J(S,'은','는')+' '+sc[S]+'점</b>'+(sc[S]>=pass?'으로 통과했지만 통과선('+pass+'점)에 가깝고':'으로 기준('+pass+'점)에 못 미치고')+(S<4?', LEVEL '+(S+1)+J((S+1),'은','는')+' '+sc[S+1]+'점이라':'')+' <b>LEVEL '+S+'에서 시작</b>해 '+LVN[S]+' 어휘를 먼저 다집니다.');
+    } else {
+      M.push('<b>LEVEL '+AUTO+J(AUTO,'은','는')+' '+sc[AUTO]+'점</b>으로 기준('+pass+'점)에 못 미쳤지만, 상담을 바탕으로 <b>LEVEL '+S+'에서 시작</b>합니다. LEVEL '+AUTO+'에서 틀린 단어는 따로 확인합니다.');
+    }
+    if (isG3 && S<4) M.push('예비고3이므로 LEVEL '+S+J(S,'을','를')+' 빠르게 마치고 LEVEL '+(S+1<4?(S+1)+'·4':'4')+'로 이어 가는 일정이 필요합니다.');
+  } else {
   var passed=[1,2,3,4].filter(function(l){ return l<S && sc[l]>=pass; });
   if (plan.allPass) M.push('<b>네 섹션 모두 통과</b>했습니다. '+[1,2,3,4].map(function(l){ return 'LEVEL '+l+' '+sc[l]+'점'; }).join(', ')+'.');
   else if (passed.length){ var full=passed.filter(function(l){ return sc[l]===tot[l]; }), rest=passed.filter(function(l){ return sc[l]!==tot[l]; });
-    M.push('<b>'+(full.length?'LEVEL '+full.join('·')+'은 만점('+tot[full[0]]+'/'+tot[full[0]]+')'+(rest.length?', ':''):'')+(rest.length?rest.map(function(l){ return 'LEVEL '+l+'은 '+sc[l]+'점'; }).join(', '):'')+'으로 통과</b>해 '+(S>=3?'고교 어휘까지 탄탄합니다.':'기초 어휘는 갖춰져 있습니다.')); }
-  plan.recheck.forEach(function(l){ M.push('LEVEL '+l+'은 '+sc[l]+'점으로 기준에 조금 못 미쳤지만 LEVEL '+(l+1)+'을 통과해, 위 레벨로 진행하면서 LEVEL '+l+'에서 틀린 단어만 따로 확인합니다.'); });
+    M.push('<b>'+(full.length?'LEVEL '+full.join('·')+'은 만점('+tot[full[0]]+'/'+tot[full[0]]+')'+(rest.length?', ':''):'')+(rest.length?rest.map(function(l){ return 'LEVEL '+l+J(l,'은','는')+' '+sc[l]+'점'; }).join(', '):'')+'으로 통과</b>해 '+(S>=3?'고교 어휘까지 탄탄합니다.':'기초 어휘는 갖춰져 있습니다.')); }
+  plan.recheck.forEach(function(l){ M.push('LEVEL '+l+J(l,'은','는')+' '+sc[l]+'점으로 기준에 조금 못 미쳤지만 LEVEL '+(l+1)+J((l+1),'을','를')+' 통과해, 위 레벨로 진행하면서 LEVEL '+l+'에서 틀린 단어만 따로 확인합니다.'); });
   if (plan.allPass) M.push('<b>LEVEL 4도 통과</b>해 수능 어휘까지 기본기가 갖춰져 있으므로 <b>LEVEL 4에서 시작</b>해 빈틈을 메웁니다.');
-  else M.push('<b>LEVEL '+S+'는 '+sc[S]+'점</b>으로 통과 기준('+pass+'점)에 '+(pass-sc[S])+'개 모자랍니다. 처음 불통한 레벨이므로 <b>LEVEL '+S+'에서 시작</b>합니다.');
+  else M.push('<b>LEVEL '+S+J(S,'은','는')+' '+sc[S]+'점</b>으로 통과 기준('+pass+'점)에 '+(pass-sc[S])+'개 모자랍니다. 처음 불통한 레벨이므로 <b>LEVEL '+S+'에서 시작</b>합니다.');
   if (S<4 && !plan.allPass){ var nx=S+1;
-    if (sc[nx]>=pass-2) M.push('LEVEL '+nx+'도 '+sc[nx]+'점으로 기준에 가까워, LEVEL '+S+'를 마치면 LEVEL '+nx+'로 빠르게 넘어갈 수 있습니다.');
+    if (sc[nx]>=pass-2) M.push('LEVEL '+nx+'도 '+sc[nx]+'점으로 기준에 가까워, LEVEL '+S+J(S,'을','를')+' 마치면 LEVEL '+nx+'로 빠르게 넘어갈 수 있습니다.');
     else if (unk[nx]>=Math.ceil(tot[nx]/2)) M.push('LEVEL '+nx+'('+sc[nx]+'점)는 ‘모르겠음’이 많아 아직 배우지 않은 단계로 봅니다.');
-    if (isG3) M.push('예비고3이므로 LEVEL '+S+'를 서둘러 마치고 LEVEL '+(S+1<4?(S+1)+'·4':'4')+'로 이어 가는 일정이 필요합니다.'); }
+    if (isG3) M.push('예비고3이므로 LEVEL '+S+J(S,'을','를')+' 서둘러 마치고 LEVEL '+(S+1<4?(S+1)+'·4':'4')+'로 이어 가는 일정이 필요합니다.'); }
+  }
   var wS=wrong.filter(function(q){ return q.lv===S; }), days=[]; wS.forEach(function(q){ if(q.day&&days.indexOf(q.day)<0) days.push(q.day); }); days.sort(function(a,b){ return a-b; });
   M.push('학습 계획: <b>LEVEL '+S+' DAY 01부터 순서대로</b> 진행'+(days.length?'하고, 틀린 LEVEL '+S+' 단어(DAY '+days.map(function(x){ return String(x).padStart(2,'0'); }).join('·')+')는 그 DAY에서 특히 꼼꼼히 확인합니다.':'합니다.'));
   var low=wrong.filter(function(q){ return q.lv<=S; }), lowCtx=low.filter(function(q){ return q.ctx; });
-  if (lowCtx.length>=2) M.push('LEVEL '+(S>1?'1·'+S:'1')+' 오답 '+low.length+'개 중 '+lowCtx.length+'개('+lowCtx.map(function(q){ return E(q.w); }).join('·')+')가 문맥 문항이라, 예문으로 쓰임을 함께 확인합니다.');
+  if (lowCtx.length>=2) M.push('LEVEL '+(S>1?'1~'+S:'1')+' 오답 '+low.length+'개 중 '+lowCtx.length+'개('+lowCtx.map(function(q){ return E(q.w); }).join('·')+')가 문맥 문항이라, 예문으로 쓰임을 함께 확인합니다.');
   // HTML
   var secs=[1,2,3,4].map(function(l){ var ok=sc[l]>=pass; return '<div class="sec" style="--c:'+LVC[l]+'"><div class="sk">SECTION '+l+'</div><div class="sn">LEVEL '+l+' · '+LVN[l]+'</div><div class="sv"><b>'+sc[l]+'</b><span>/'+tot[l]+'</span></div><div class="pf"><span><i class="bx'+(ok?' on':'')+'"></i>통과</span><span><i class="bx'+(ok?'':' on')+'"></i>불통</span></div></div>'; }).join('');
   var rec=[1,2,3,4].map(function(l){ return '<div class="rc'+(l===S?' on':'')+'" style="--c:'+LVC[l]+'"><i class="bx'+(l===S?' on':'')+'"></i><div><b>LEVEL 0'+l+'</b><span>'+LVN[l]+'</span></div></div>'; }).join('');
@@ -18239,7 +18256,7 @@ function vtRepHtml(r,teacher){
     +'<h3><i></i>추천 시작 교재</h3><div class="recs">'+rec+'</div>'
     +'<h3><i></i>다시 확인할 단어<small>틀린 '+wrong.length+'문항 · DAY는 그 단어가 실린 교재 DAY</small></h3>'+wt
     +'<h3><i></i>상담 메모</h3><div class="memo">'+M.map(function(x){ return '<p>· '+x+'</p>'; }).join('')+'</div>'
-    +'<div class="foot">· 섹션별 '+tot[1]+'문항 중 '+pass+'개 이상이면 통과입니다. · 담당 선생님 <b>'+E(teacher||'')+'</b></div></div>'
+    +'<div class="foot">· 섹션별 '+tot[1]+'문항 중 '+pass+'개 이상이면 통과입니다.'+(OV?' · 시작 레벨은 시험 결과(LEVEL '+AUTO+')와 상담을 함께 보고 정했습니다.':'')+' · 담당 선생님 <b>'+E(teacher||'')+'</b></div></div>'
     +'<div class="ft"><span>MENTORS · LEVEL CHECK</span><span>결과지</span></div></div></body></html>';
 }
 window.dftAsGrade=function(id,uid,use){

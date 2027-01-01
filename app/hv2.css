@@ -998,4 +998,4 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .dfrp-x{width:36px;height:36px;border-radius:9px;border:0;background:rgba(255,255,255,.12);color:#fff;font-size:15px;cursor:pointer}
 .dfrp-wrap{flex:1;overflow:auto;padding:12px;background:#E9E4DE}.dfrp-fr{display:block;width:794px;height:2260px;border:0;margin:0 auto;transform-origin:top left;background:#E9E4DE}
 @media (max-width:820px){.dfrp-fr{margin:0}.dfrp-msg{display:none}}
-.dfrp-bar.vt{background:#22252B}.dfrp-t{display:flex;align-items:center;gap:6px;font-size:12px;color:#C9CDD4;white-space:nowrap}.dfrp-t input{width:84px;height:32px;border-radius:8px;border:0;padding:0 8px;font:inherit;font-size:13px}
+.dfrp-bar.vt{background:#22252B}.dfrp-t{display:flex;align-items:center;gap:6px;font-size:12px;color:#C9CDD4;white-space:nowrap}.dfrp-t select{height:32px;border-radius:8px;border:0;padding:0 6px;font:inherit;font-size:13px}.dfrp-t input{width:84px;height:32px;border-radius:8px;border:0;padding:0 8px;font:inherit;font-size:13px}
