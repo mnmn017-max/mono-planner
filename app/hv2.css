@@ -979,3 +979,10 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .dft-who-i input{display:none}.dft-who-i.on{background:var(--burg,#7B1D1D);border-color:var(--burg,#7B1D1D);color:#fff}.dft-who-i.on small,.dft-who-i.on i{color:#F3DADA}
 .dft-who-i small{font-size:11px;color:#9A8F91}.dft-who-i i{font-style:normal;font-size:10.5px;padding:1px 6px;border-radius:6px;background:#F4EEE8;color:#7A6060}.dft-who-i i.new{background:#FFF3DC;color:#8A5A00}
 .dft-who-i.dis{opacity:.5;cursor:not-allowed}.dft-who-empty{font-size:12px;color:#9A8F91;padding:6px 2px}
+.dft-asf .dft-who>span{font-size:11.5px;color:#6B5646;font-weight:600}
+.dft-asf .dft-who em{font-style:normal;font-weight:500;color:#9C7A4E;font-size:11.5px}
+.dft-asf .dft-who input[type=search]{height:36px;max-width:320px}
+.dft-asf .dft-who-i{flex-direction:row;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#2A1A14;height:32px}
+.dft-asf .dft-who-i.on{color:#fff}
+.dft-asf .dft-who-i input{display:none}
+.dft-who-list{min-height:36px;align-content:flex-start}
