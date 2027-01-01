@@ -986,3 +986,8 @@ html.df-lock,html.df-lock body{overflow:hidden}
 .dft-asf .dft-who-i.on{color:#fff}
 .dft-asf .dft-who-i input{display:none}
 .dft-who-list{min-height:36px;align-content:flex-start}
+.dft-as-sv{font-size:11px;color:#8A7B7B;font-weight:500}
+.dft-rs-pend{background:#FFF7EA;border:1px solid #F0DDB8;border-radius:12px;padding:12px 14px;margin-bottom:12px}.dft-rs-pend b{font-size:14px;color:#8A5A00}
+.dft-rs-pend p{margin:6px 0 10px;font-size:12.5px;line-height:1.55;color:#5A4848}.dft-rs-pb{display:flex;flex-wrap:wrap;gap:6px}
+.dft-rs-pb button{font:inherit;font-size:12px;font-weight:600;height:32px;padding:0 12px;border-radius:8px;border:1px solid #E2D3C3;background:#fff;color:#5A4848;cursor:pointer}
+.dft-rs-pb button.on{border-color:#8A5A00;color:#8A5A00;background:#FFF1D6}.dft-rs-pb button.go{margin-left:auto;background:var(--burg,#7B1D1D);border-color:var(--burg,#7B1D1D);color:#fff}

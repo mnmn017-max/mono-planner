@@ -17101,7 +17101,10 @@ window.ptApi = function(action, body){
 function dfApi(action, body){
   if (!currentUser) return Promise.reject(new Error('로그인이 필요해요'));
   return currentUser.getIdToken().then(function(t){
-    return fetch('/api/df',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},body:JSON.stringify(Object.assign({action:action},body||{}))});
+    // 응답이 오지 않으면 '로딩'에 멈춰 있지 않도록 40초에 끊고 다시 누를 수 있게 함
+    var ac=(typeof AbortController!=='undefined')?new AbortController():null, to=ac?setTimeout(function(){ ac.abort(); },40000):null;
+    return fetch('/api/df',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},body:JSON.stringify(Object.assign({action:action},body||{})),signal:ac?ac.signal:undefined})
+      .then(function(r){ if(to) clearTimeout(to); return r; }, function(e){ if(to) clearTimeout(to); throw new Error(e&&e.name==='AbortError'?'서버 응답이 늦어요. 인터넷 연결을 확인하고 다시 눌러 주세요':'인터넷 연결을 확인하고 다시 눌러 주세요'); });
   }).then(function(r){ return r.json().catch(function(){ return {error:'서버 응답을 읽지 못했어요'}; }).then(function(j){ if(!r.ok||j.error){ var e=new Error(j.error||('오류 '+r.status)); e.data=j; throw e; } return j; }); });
 }
 
@@ -17166,6 +17169,7 @@ function dfMissedHtml(h){
 function dfHomeLoad(){
   if (!currentProfile || currentProfile.role!=='student') return;
   dfApi('home').then(function(h){ DF.home=h; dfHomeRender(); dfSyncTodos(h); }).catch(function(){});
+  if (!DF.asFlushed){ DF.asFlushed=1; setTimeout(dfAsFlushLocal,1500); }
 }
 (function(){
   var _st3=window.studentTab;
@@ -17205,7 +17209,21 @@ function dfLoadDraft(r){
   var f=null; try{ f=JSON.parse(localStorage.getItem('df_draft_'+dfSubKey(r))||'null'); }catch(e){}
   return f || { mcq:{}, core:{}, sp:null, roles:{} };
 }
-function dfSaveDraft(){ if(!DF.cur) return; try{ localStorage.setItem('df_draft_'+dfSubKey(DF.cur.r), JSON.stringify(DF.cur.form)); }catch(e){} }
+function dfSaveDraft(){ if(!DF.cur) return; try{ localStorage.setItem('df_draft_'+dfSubKey(DF.cur.r), JSON.stringify(DF.cur.form)); }catch(e){}
+  // 평가는 고른 답을 서버에도 저장 (앱이 꺼지거나 제출이 안 돼도 선생님이 볼 수 있게)
+  var r=DF.cur.r; if (r && r.kind==='as' && r.started && r.id){ clearTimeout(DF.asSaveT); var mcq=DF.cur.form.mcq; DF.asSaveT=setTimeout(function(){ dfApi('asSave',{id:r.id, mcq:mcq}).catch(function(){}); },1500); }
+}
+/* 예전 버전에서 기기에만 남은 평가 답을 서버로 올림 (서버가 '응시 중'인 것만 받음) */
+function dfAsFlushLocal(){
+  try{
+    var u=currentUser?currentUser.uid:''; if(!u) return; var pre='df_draft_'+u+'_as_';
+    for (var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(!k||k.indexOf(pre)!==0) continue;
+      (function(k){ var f=null; try{ f=JSON.parse(localStorage.getItem(k)||'null'); }catch(e){}
+        if(!f||!f.mcq||!Object.keys(f.mcq).length) return;
+        dfApi('asSave',{id:k.slice(pre.length), mcq:f.mcq}).catch(function(){}); })(k);
+    }
+  }catch(e){}
+}
 
 /* 지문별 타이머 (앱을 내려도 시작 시각 기준으로 이어짐) */
 function dfTimersLoad(){ var t=null; try{ t=JSON.parse(localStorage.getItem('df_t_'+dfSubKey(DF.cur.r))||'null'); }catch(e){} DF.timers=t||{acc:{},on:null,since:0}; }
@@ -17266,7 +17284,7 @@ function dfRender(){
     document.querySelectorAll('[data-dft]').forEach(function(el){ el.textContent=dfMs(dfTimeOf(el.dataset.dft)); });
     var cd=document.querySelector('[data-dfcd]'); if (cd && DF.cur && DF.cur.r.deadline){
       var left=DF.cur.r.deadline-Date.now(); cd.textContent=dfMs(Math.max(0,left)); cd.classList.toggle('warn', left<5*60000);
-      if (left<=0 && DF.cur.step==='answer' && !DF.cur.busy){ dfToast('시간이 끝나 지금까지 고른 답으로 제출해요'); dfSubmit(); }
+      if (left<=0 && DF.cur.step==='answer' && !DF.cur.busy && !DF.cur.autoSent){ DF.cur.autoSent=1; dfToast('시간이 끝나 지금까지 고른 답으로 제출해요'); dfSubmit(); }
     }
   }, 1000);
 }
@@ -17926,10 +17944,10 @@ window.dftAsRender=function(){
     var st=a.published?'결과 공개':now<a.start?'시작 전':now>a.end?'마감':live.length?'응시 중 '+live.length+'명':allDone?'전원 제출 · 마감하면 결과 공개':'응시 기간 (~'+dftDT(a.end)+')';
     var nameOf={}; (j.students||[]).forEach(function(s){ nameOf[s.uid]=s.name; });
     var notYet=a.published?[]:tg.filter(function(u){ return !a.subs.some(function(x){ return x.uid===u; }); });
-    var rowSt=function(x){ if(x.status!=='started') return '<b class="dft-as-ok">제출</b>'+(x.proxy?' · 대리':''); if(x.expired) return '<b class="dft-as-ex">시간 종료 · 미제출</b>'; return '<b class="dft-as-run">응시 중</b> · '+Math.max(0,Math.ceil((x.deadline-now)/60000))+'분 남음'; };
+    var rowSt=function(x){ if(x.status!=='started') return '<b class="dft-as-ok">제출</b>'+(x.proxy?' · 대리':'')+(x.autoFrom?' · 저장된 답으로 채점':''); if(x.expired) return '<b class="dft-as-ex">시간 종료 · 미제출</b>'+(x.draftN||x.lateN?'<br><small class="dft-as-sv">저장된 답 '+Math.max(x.draftN||0,x.lateN||0)+'개'+(x.lateN?' · 마감 뒤 전달분 있음':'')+'</small>':'<br><small class="dft-as-sv">저장된 답 없음</small>'); return '<b class="dft-as-run">응시 중</b> · '+Math.max(0,Math.ceil((x.deadline-now)/60000))+'분 남음'; };
     return '<section class="dft-ck"><div class="dft-ckh"><b>'+dfE(a.name)+'</b><span>'+dfE(a.grade)+' · '+dfE(a.type)+' · '+a.minutes+'분 · '+dftDT(a.start)+' ~ '+dftDT(a.end)+'</span><span class="dft-st '+(a.published?'ok':live.length?'auto':'')+'">'+st+'</span></div>'
       +'<div class="dft-note">'+dfE((a.setA||'').replace(/_/g,' '))+(a.setB?' / B형 대체':'')+' · 제출 '+done.length+'명'+(a.uids&&a.uids.length?' · 대상 '+a.uids.length+'명':'')+'</div>'
-      +(a.subs.length||notYet.length?'<table class="dft-t dft-ast"><thead><tr><th>학생</th><th>세트</th><th>상태</th><th>점수</th><th>시간</th>'+(a.type==='입학 진단'?'<th>숙련도</th>':'')+'<th></th></tr></thead><tbody>'+a.subs.map(function(x){ return '<tr><th>'+dfE(x.name)+'</th><td>'+(/B형/.test(x.setName||'')?'B형'+(x.swapped?' (노출)':''):'A형')+'</td><td>'+rowSt(x)+'</td><td>'+(x.status==='started'?'-':x.score+'/'+x.total)+'</td><td>'+(x.time!=null?x.time+'분':'-')+'</td>'+(a.type==='입학 진단'?'<td>'+dfE(x.level||'-')+'</td>':'')+'<td>'+(x.status!=='started'?'<button type="button" class="dft-as-rb" onclick="dftAsResult(\''+a.id+'\',\''+x.uid+'\')">결과 보기</button>':'')+'</td></tr>'; }).join('')+notYet.map(function(u){ return '<tr class="dft-as-ny"><th>'+dfE(nameOf[u]||'학생')+'</th><td>-</td><td>아직 안 봄</td><td>-</td><td>-</td>'+(a.type==='입학 진단'?'<td>-</td>':'')+'<td></td></tr>'; }).join('')+'</tbody></table>':'')
+      +(a.subs.length||notYet.length?'<table class="dft-t dft-ast"><thead><tr><th>학생</th><th>세트</th><th>상태</th><th>점수</th><th>시간</th>'+(a.type==='입학 진단'?'<th>숙련도</th>':'')+'<th></th></tr></thead><tbody>'+a.subs.map(function(x){ return '<tr><th>'+dfE(x.name)+'</th><td>'+(/B형/.test(x.setName||'')?'B형'+(x.swapped?' (노출)':''):'A형')+'</td><td>'+rowSt(x)+'</td><td>'+(x.status==='started'?'-':x.score+'/'+x.total)+'</td><td>'+(x.time!=null?x.time+'분':'-')+'</td>'+(a.type==='입학 진단'?'<td>'+dfE(x.level||'-')+'</td>':'')+'<td><button type="button" class="dft-as-rb" onclick="dftAsResult(\''+a.id+'\',\''+x.uid+'\')">'+(x.status!=='started'?'결과 보기':'고른 답 보기')+'</button></td></tr>'; }).join('')+notYet.map(function(u){ return '<tr class="dft-as-ny"><th>'+dfE(nameOf[u]||'학생')+'</th><td>-</td><td>아직 안 봄</td><td>-</td><td>-</td>'+(a.type==='입학 진단'?'<td>-</td>':'')+'<td></td></tr>'; }).join('')+'</tbody></table>':'')
       +(a.published&&done.length?'<div class="dft-note">결과는 학생 이름 옆 \'결과 보기\'에서 볼 수 있어요. 점수는 성적 탭에도 \'Daily Finale '+dfE(a.name)+'\'(자동채점)으로 저장돼요.</div>':'')
       +'<div class="dft-itb">'+(a.published?'':'<button type="button" class="dfs-b2" onclick="dftAsPublish(\''+a.id+'\')">지금 마감하고 결과 공개</button>')+(done.length?'':'<button type="button" class="dfs-b2" onclick="dftAsDelete(\''+a.id+'\')">지우기</button>')+'</div></section>';
   }).join('')+'</div>';
@@ -17961,11 +17979,14 @@ window.dftAsCreate=function(){
     .then(function(r){ f.who={}; dfToast('평가를 열었어요. 학생 홈에 응시 카드가 떠요'+(r&&r.registered&&r.registered.length?' · '+r.registered.join(', ')+' Daily Finale '+f.grade+' 등록(본교재 '+r.startFrom.slice(5).replace('-','/')+' 시작)':'')); dftLoad(); }).catch(function(e){ dfToast(e.message); });
 };
 window.dftAsPublish=function(id){ dfApi('asPublish',{id:id, close:true}).then(function(r){ dfToast('결과를 공개했어요 · 성적 '+r.n+'건 저장'); dftLoad(); }).catch(function(e){ dfToast(e.message); }); };
-window.dftAsResult=function(id,uid){
+window.dftAsResult=function(id,uid,use){
+  var old=document.querySelector('.dft-rs-ov'); if(old) old.remove();
   var ov=document.createElement('div'); ov.className='dft-rs-ov'; ov.innerHTML='<div class="dft-rs" role="dialog" aria-label="평가 결과"><div class="dfs-msg">결과를 불러오는 중…</div></div>';
   ov.addEventListener('click',function(e){ if(e.target===ov||e.target.closest('[data-rs-x]')) ov.remove(); }); document.body.appendChild(ov);
   var C='①②③④⑤', ch=function(v){ return v>=1&&v<=5?C.charAt(v-1):(v||'-'); };
-  dfApi('asResult',{id:id,uid:uid}).then(function(r){
+  dfApi('asResult',{id:id,uid:uid,use:use||null}).then(function(r){
+    var pend=r.status==='started', hm=function(t){ var d=new Date(t); return (d.getMonth()+1)+'/'+d.getDate()+' '+hv2Pad(d.getHours())+':'+hv2Pad(d.getMinutes()); };
+    if (pend){ r.score=(r.mcq||[]).filter(function(m){ return m.correct; }).length; r.total=(r.mcq||[]).length; }
     var rate=r.total?Math.round(r.score/r.total*100):0, mins=r.startedAt&&r.submittedAt?Math.round((r.submittedAt-r.startedAt)/60000):null;
     var srcName=function(s){ var m=/^G(\d)-(\d{4})(\d\d)-(?:[A-Z]-)?(\d+)/.exec(s||''); return m?(m[2]+'년 '+Number(m[3])+'월 고'+m[1]+' 기출'):(s||''); };
     var groups=[], gi={}; (r.mcq||[]).forEach(function(m){ var k=m.src||''; if(gi[k]==null){ gi[k]=groups.length; groups.push({src:k,qs:[]}); } groups[gi[k]].qs.push(m); });
@@ -17973,12 +17994,22 @@ window.dftAsResult=function(id,uid){
     var mk=function(m){ return m.correct?'<i class="o">○</i>':m.unknown?'<i class="u">?</i>':'<i class="x">✕</i>'; };
     var h='<div class="dft-rs-h"><div><b>'+dfE(r.name)+'</b><span>'+dfE(r.assess.name)+' · '+dfE(r.assess.grade)+' · '+(/B형|_2회$/.test(r.setName||'')?'B형':'A형')+(r.swapped?' (A형 지문을 본 적 있어 B형으로)':'')+'</span></div><button type="button" data-rs-x aria-label="닫기">✕</button></div>'
       +'<div class="dft-rs-k"><div><span>점수</span><b>'+r.score+'<small> / '+r.total+'</small></b></div><div><span>정답률</span><b>'+rate+'%</b></div>'+(r.assess.type==='입학 진단'?'<div><span>숙련도</span><b>'+dfE(r.level||'-')+'</b></div>':'')+'<div><span>걸린 시간</span><b>'+(mins!=null?mins+'분':'-')+'<small> / '+r.assess.minutes+'분</small></b></div></div>'
+      +(pend?'<div class="dft-rs-pend"><b>'+(r.deadline&&Date.now()>r.deadline?'시간 종료 · 제출하지 않았어요':'응시 중이에요')+'</b>'
+        +'<p>'+(r.use?'아래는 '+(r.use==='late'?'마감 뒤 학생 기기에서 전달된 답':'응시 시간 안에 저장된 답')+'이에요. 고르지 않은 문항은 \'모름\'으로 보여요. 점수는 아직 반영되지 않았어요.':'저장된 답이 없어요. 학생이 한 문항도 고르지 않았거나, 예전 버전 앱이라 답이 학생 휴대폰에만 남아 있을 수 있어요. 학생이 앱을 다시 열면 남은 답이 자동으로 전달돼요.')+'</p>'
+        +'<div class="dft-rs-pb">'+(r.saved&&r.saved.draft?'<button type="button" class="'+(r.use==='draft'?'on':'')+'" onclick="dftAsResult(\''+id+'\',\''+uid+'\',\'draft\')">시간 안 저장 '+r.saved.draft.n+'개'+(r.saved.draft.at?' · '+hm(r.saved.draft.at):'')+'</button>':'')
+        +(r.saved&&r.saved.late?'<button type="button" class="'+(r.use==='late'?'on':'')+'" onclick="dftAsResult(\''+id+'\',\''+uid+'\',\'late\')">마감 뒤 전달 '+r.saved.late.n+'개'+(r.saved.late.at?' · '+hm(r.saved.late.at):'')+'</button>':'')
+        +(r.use?'<button type="button" class="go" onclick="dftAsGrade(\''+id+'\',\''+uid+'\',\''+r.use+'\')">이 답으로 채점</button>':'')+'</div></div>':'')
       +'<div class="dft-rs-w"><span>틀린 문항</span>'+(wrong.length?wrong.map(function(m){ return '<em>'+m.no+'번'+(m.unknown?' (모름)':'')+'</em>'; }).join(''):'<em class="ok">없음</em>')+'</div>'
       +groups.map(function(g,i){ return '<div class="dft-rs-g"><div class="dft-rs-gt">지문 '+(i+1)+' <small>'+dfE(srcName(g.src))+'</small><span>'+g.qs.filter(function(m){ return m.correct; }).length+' / '+g.qs.length+'</span></div><table class="dft-t"><thead><tr><th>번호</th><th>채점</th><th>고른 답</th><th>정답</th></tr></thead><tbody>'
         +g.qs.map(function(m){ return '<tr class="'+(m.correct?'':'bad')+'"><th>'+m.no+'</th><td>'+mk(m)+'</td><td>'+(m.unknown?'모름':m.choice?ch(m.choice):'무응답')+'</td><td>'+ch(m.answer)+'</td></tr>'; }).join('')+'</tbody></table></div>'; }).join('')
       +'<div class="dft-note">'+(r.assess.published?'학생에게 점수가 공개됐고, 성적 탭에 자동채점으로 저장돼 있어요.':'아직 마감 전이에요. 마감하면 학생에게 점수가 열리고 성적 탭에 저장돼요.')+' 정답은 선생님 화면에서만 보여요.</div>';
     ov.querySelector('.dft-rs').innerHTML=h;
   }).catch(function(e){ ov.querySelector('.dft-rs').innerHTML='<div class="dfs-msg">'+dfE(e.message)+'</div><button type="button" data-rs-x class="dfs-b2">닫기</button>'; });
+};
+window.dftAsGrade=function(id,uid,use){
+  var b=document.querySelector('.dft-rs-pb .go'); if(b){ b.disabled=true; b.textContent='채점 중…'; }
+  dfApi('asGrade',{id:id,uid:uid,use:use}).then(function(){ dfToast('저장된 답으로 채점했어요'); var o=document.querySelector('.dft-rs-ov'); if(o) o.remove(); dftLoad(); })
+    .catch(function(e){ dfToast(e.message); if(b){ b.disabled=false; b.textContent='이 답으로 채점'; } });
 };
 window.dftAsDelete=function(id){ dfApi('asDelete',{id:id}).then(function(){ dfToast('지웠어요'); dftLoad(); }).catch(function(e){ dfToast(e.message); }); };
 
