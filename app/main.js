@@ -6400,7 +6400,8 @@ function _renderExamReportCard(sess, exam){
       + '</div>';
   }).join('');
 
-  document.getElementById('exam-result-body').innerHTML = header + scoreBand + subjectCards;
+  document.getElementById('exam-result-body').innerHTML = header + scoreBand + subjectCards
+    + ((/영단어 레벨 Test/.test(exam.title||'') && sess._sessionId && currentProfile && currentProfile.role!=='student' && currentProfile.role!=='parent') ? '<div class="dft-rs-rep" style="margin-top:14px"><button type="button" style="background:#22252B" onclick="vtReport(\''+sess._sessionId+'\')">배치 테스트 결과지 보기 · 인쇄</button></div>' : '');
 }
 
 // ── 코멘트 작성 - 학생 검색 콤보박스 ──
@@ -18149,6 +18150,97 @@ function dfRepHtml(r){
     +'.anotes{margin-top:3mm}.anotes p{margin:0 0 1.8mm;font-size:8.1pt;line-height:1.6}.anotes .nn{color:'+C.red+';font-weight:800;margin-right:2mm}.none{font-size:9pt;color:'+C.gray+'}'
     +'.ft{position:absolute;left:15mm;right:15mm;bottom:8mm;display:flex;justify-content:space-between;font-size:6.8pt;color:'+C.gray+';letter-spacing:.04em}';
   return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>입학 진단 결과지 · '+E(r.name)+'</title><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet"><style>'+css+'</style></head><body>'+p1+p2+'</body></html>';
+}
+/* ---------- 멘토즈 영단어 레벨 Test(배치 테스트) 결과지 : 예전 결과지와 같은 디자인, A4 1쪽 ---------- */
+window.vtReport=function(sessionId){
+  var ov=document.createElement('div'); ov.className='dfrp-ov';
+  ov.innerHTML='<div class="dfrp-bar vt"><b>배치 테스트 결과지</b><label class="dfrp-t">담당 선생님 <input type="text" value="강경호" maxlength="10"></label><span class="dfrp-msg">결과지를 만드는 중…</span><button type="button" class="dfrp-print" disabled>인쇄 · PDF 저장</button><button type="button" class="dfrp-x" aria-label="닫기">✕</button></div><div class="dfrp-wrap"><iframe class="dfrp-fr" title="배치 테스트 결과지"></iframe></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('.dfrp-x').onclick=function(){ ov.remove(); };
+  var fr=ov.querySelector('.dfrp-fr'), R=null, ti=ov.querySelector('.dfrp-t input');
+  var draw=function(){ fr.srcdoc=vtRepHtml(R,ti.value.trim()); };
+  var fit=function(){ var w=ov.querySelector('.dfrp-wrap').clientWidth-24, s=Math.min(1,w/794); fr.style.transform='scale('+s+')'; fr.style.marginBottom=(-(1-s)*fr.offsetHeight)+'px'; };
+  fr.onload=function(){ try{ fr.style.height=fr.contentDocument.body.scrollHeight+'px'; }catch(e){} fit(); }; window.addEventListener('resize',fit);
+  ti.oninput=function(){ if(R){ clearTimeout(ti._t); ti._t=setTimeout(draw,400); } };
+  dfApi('vtReport',{sessionId:sessionId}).then(function(r){
+    if(!r.meta) throw new Error('레벨 Test 문항 정보가 아직 올라가지 않았어요');
+    if(!r.answers||!r.answers.length) throw new Error('아직 채점된 답안이 없어요');
+    R=r; draw(); ov.querySelector('.dfrp-msg').textContent='A4 1쪽 · 인쇄 창에서 \'PDF로 저장\'을 고르면 파일로 받을 수 있어요';
+    var pb=ov.querySelector('.dfrp-print'); pb.disabled=false; pb.onclick=function(){ try{ fr.contentWindow.focus(); fr.contentWindow.print(); }catch(e){ dfToast('인쇄 창을 열지 못했어요'); } };
+  }).catch(function(e){ ov.querySelector('.dfrp-msg').textContent=e.message; });
+};
+function vtLevelPlan(sc,pass){
+  // 아래 레벨부터 통과하다 처음 불통한 레벨에서 시작 · 불통이어도 9점 이상이고 위 레벨을 통과했으면 위로(틀린 단어 확인)
+  var start=4, recheck=[];
+  for (var lv=1; lv<=4; lv++){
+    if (sc[lv]>=pass) continue;
+    if (lv<4 && sc[lv]>=9 && sc[lv+1]>=pass){ recheck.push(lv); continue; }
+    start=lv; break;
+  }
+  return {start:start, recheck:recheck, allPass:[1,2,3,4].every(function(l){ return sc[l]>=pass; })};
+}
+function vtRepHtml(r,teacher){
+  var E=function(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+  var LVC={1:'#5E8A6E',2:'#4F74A3',3:'#9C7A45',4:'#A35F5F'}, LVN={1:'기초 필수',2:'고교 기본',3:'고교 심화',4:'수능 완성'};
+  var items=r.meta.items, pass=r.meta.pass||12, byN={}; items.forEach(function(q){ byN[q.n]=q; });
+  var ans={}; r.answers.forEach(function(a){ ans[a.no]=a; });
+  var sc={1:0,2:0,3:0,4:0}, tot={1:0,2:0,3:0,4:0}, unk={1:0,2:0,3:0,4:0}, wrong=[];
+  items.forEach(function(q){ var a=ans[q.n]; tot[q.lv]++; if(a&&a.ok) sc[q.lv]++; else { wrong.push(q); if(!a||a.s==null||a.s===5) unk[q.lv]++; } });
+  var plan=vtLevelPlan(sc,pass), S=plan.start;
+  var d=new Date(r.submittedAt||Date.now()), mon=d.getMonth()+1;
+  var DATE=d.getFullYear()+'. '+String(mon).padStart(2,'0')+'. '+String(d.getDate()).padStart(2,'0');
+  var g=String(r.grade||''), gm=/(중|고)[^0-9]*(\d)/.exec(g), GR=g;
+  if (gm){ var lvl=gm[1]==='중'?'중':'고', yr=Number(gm[2]); GR=([11,12,1,2].indexOf(mon)>=0?'예비'+(lvl==='중'&&yr===3?'고1':lvl+(yr+1)):lvl+yr); }
+  var isG3=/예비고3|^고3/.test(GR);
+  // 상담 메모
+  var M=[];
+  var passed=[1,2,3,4].filter(function(l){ return l<S && sc[l]>=pass; });
+  if (plan.allPass) M.push('<b>네 섹션 모두 통과</b>했습니다. '+[1,2,3,4].map(function(l){ return 'LEVEL '+l+' '+sc[l]+'점'; }).join(', ')+'.');
+  else if (passed.length){ var full=passed.filter(function(l){ return sc[l]===tot[l]; }), rest=passed.filter(function(l){ return sc[l]!==tot[l]; });
+    M.push('<b>'+(full.length?'LEVEL '+full.join('·')+'은 만점('+tot[full[0]]+'/'+tot[full[0]]+')'+(rest.length?', ':''):'')+(rest.length?rest.map(function(l){ return 'LEVEL '+l+'은 '+sc[l]+'점'; }).join(', '):'')+'으로 통과</b>해 '+(S>=3?'고교 어휘까지 탄탄합니다.':'기초 어휘는 갖춰져 있습니다.')); }
+  plan.recheck.forEach(function(l){ M.push('LEVEL '+l+'은 '+sc[l]+'점으로 기준에 조금 못 미쳤지만 LEVEL '+(l+1)+'을 통과해, 위 레벨로 진행하면서 LEVEL '+l+'에서 틀린 단어만 따로 확인합니다.'); });
+  if (plan.allPass) M.push('<b>LEVEL 4도 통과</b>해 수능 어휘까지 기본기가 갖춰져 있으므로 <b>LEVEL 4에서 시작</b>해 빈틈을 메웁니다.');
+  else M.push('<b>LEVEL '+S+'는 '+sc[S]+'점</b>으로 통과 기준('+pass+'점)에 '+(pass-sc[S])+'개 모자랍니다. 처음 불통한 레벨이므로 <b>LEVEL '+S+'에서 시작</b>합니다.');
+  if (S<4 && !plan.allPass){ var nx=S+1;
+    if (sc[nx]>=pass-2) M.push('LEVEL '+nx+'도 '+sc[nx]+'점으로 기준에 가까워, LEVEL '+S+'를 마치면 LEVEL '+nx+'로 빠르게 넘어갈 수 있습니다.');
+    else if (unk[nx]>=Math.ceil(tot[nx]/2)) M.push('LEVEL '+nx+'('+sc[nx]+'점)는 ‘모르겠음’이 많아 아직 배우지 않은 단계로 봅니다.');
+    if (isG3) M.push('예비고3이므로 LEVEL '+S+'를 서둘러 마치고 LEVEL '+(S+1<4?(S+1)+'·4':'4')+'로 이어 가는 일정이 필요합니다.'); }
+  var wS=wrong.filter(function(q){ return q.lv===S; }), days=[]; wS.forEach(function(q){ if(q.day&&days.indexOf(q.day)<0) days.push(q.day); }); days.sort(function(a,b){ return a-b; });
+  M.push('학습 계획: <b>LEVEL '+S+' DAY 01부터 순서대로</b> 진행'+(days.length?'하고, 틀린 LEVEL '+S+' 단어(DAY '+days.map(function(x){ return String(x).padStart(2,'0'); }).join('·')+')는 그 DAY에서 특히 꼼꼼히 확인합니다.':'합니다.'));
+  var low=wrong.filter(function(q){ return q.lv<=S; }), lowCtx=low.filter(function(q){ return q.ctx; });
+  if (lowCtx.length>=2) M.push('LEVEL '+(S>1?'1·'+S:'1')+' 오답 '+low.length+'개 중 '+lowCtx.length+'개('+lowCtx.map(function(q){ return E(q.w); }).join('·')+')가 문맥 문항이라, 예문으로 쓰임을 함께 확인합니다.');
+  // HTML
+  var secs=[1,2,3,4].map(function(l){ var ok=sc[l]>=pass; return '<div class="sec" style="--c:'+LVC[l]+'"><div class="sk">SECTION '+l+'</div><div class="sn">LEVEL '+l+' · '+LVN[l]+'</div><div class="sv"><b>'+sc[l]+'</b><span>/'+tot[l]+'</span></div><div class="pf"><span><i class="bx'+(ok?' on':'')+'"></i>통과</span><span><i class="bx'+(ok?'':' on')+'"></i>불통</span></div></div>'; }).join('');
+  var rec=[1,2,3,4].map(function(l){ return '<div class="rc'+(l===S?' on':'')+'" style="--c:'+LVC[l]+'"><i class="bx'+(l===S?' on':'')+'"></i><div><b>LEVEL 0'+l+'</b><span>'+LVN[l]+'</span></div></div>'; }).join('');
+  var row=function(q){ return '<tr><td class="wl" style="color:'+LVC[q.lv]+'">L'+q.lv+'</td><td class="wn">'+q.n+'</td><td class="ww">'+E(q.w)+'</td><td class="wm">'+E(q.m)+'</td><td class="wc">'+(q.ctx?'문맥':'')+'</td><td class="wd">'+(q.day?'DAY '+String(q.day).padStart(2,'0'):'')+'</td></tr>'; };
+  // 오답이 많으면 3단·좁은 줄로 바꿔 한 쪽에 들어가게
+  var nc=wrong.length>30?3:2, per=Math.ceil(wrong.length/nc), dense=wrong.length>24, cols=[];
+  for (var ci=0; ci<nc; ci++) cols.push('<table>'+wrong.slice(ci*per,(ci+1)*per).map(row).join('')+'</table>');
+  var wt=wrong.length?'<div class="wt'+(dense?' dense':'')+(nc===3?' c3':'')+'">'+cols.join('')+'</div>':'<p class="none">틀린 문항이 없습니다.</p>';
+  var css='@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0}body{font-family:"Noto Sans KR",sans-serif;color:#22252B;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+    +'.page{width:210mm;height:297mm;position:relative;overflow:hidden;background:#fff}@media screen{body{background:#E9E4DE}.page{margin:0 auto;box-shadow:0 2px 10px rgba(0,0,0,.12)}}'
+    +'.hd{background:#22252B;color:#fff;height:53.5mm;padding:10.5mm 15mm 0;position:relative}.br{display:flex;align-items:center;gap:2.6mm;font-family:Montserrat,sans-serif;font-weight:600;letter-spacing:.32em;font-size:9pt}.br img{width:6mm;height:6mm;border-radius:50%}'
+    +'.dots{position:absolute;right:15mm;top:12.6mm;display:flex;gap:2.2mm}.dots i{width:10.5mm;height:1.6mm;border-radius:.4mm}'
+    +'.en{font-family:Montserrat,sans-serif;letter-spacing:.32em;font-size:7.2pt;color:#A7ABB4;margin-top:8mm}.hd h1{margin:4mm 0 0;font-size:24pt;font-weight:800;letter-spacing:.02em}.hd h1 span{color:#C9A46A}'
+    +'.body{padding:0 15mm}.info{display:grid;grid-template-columns:1.25fr 1.5fr 1fr 1.05fr;gap:5mm;margin-top:13mm}.info div{border-bottom:.35mm solid #22252B;padding-bottom:2mm;display:flex;align-items:baseline;gap:3mm}.info span{font-size:8pt;color:#59606B}.info b{font-size:11pt}'
+    +'.secs{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm;margin-top:6mm}.sec{border:.3mm solid #D3D6DC;border-top:1.6mm solid var(--c);padding:3.4mm 4.5mm 3mm}.sk{font-family:Montserrat,sans-serif;font-weight:600;letter-spacing:.24em;font-size:7.4pt;color:var(--c)}.sn{font-size:7.6pt;color:#59606B;margin-top:1.6mm}'
+    +'.sv{text-align:right;margin-top:3.6mm}.sv b{font-size:20pt;font-weight:800}.sv span{font-size:11pt;color:#9AA1AB;margin-left:1.5mm}.pf{display:flex;gap:4mm;margin-top:2.6mm;font-size:7.6pt;color:#59606B}.pf span{display:flex;align-items:center;gap:1.4mm}'
+    +'.bx{width:3.3mm;height:3.3mm;border:.3mm solid #59606B;border-radius:.4mm;display:inline-block;position:relative}.bx.on{background:#22252B;border-color:#22252B}.bx.on:after{content:"";position:absolute;left:.95mm;top:.35mm;width:.9mm;height:1.7mm;border:solid #fff;border-width:0 .45mm .45mm 0;transform:rotate(45deg)}'
+    +'.pf .on+*{font-weight:700}h3{font-size:10pt;margin:5.6mm 0 2.6mm;display:flex;align-items:center;gap:2.4mm}h3 i{width:1.2mm;height:4.2mm;background:#22252B}h3 small{font-weight:400;font-size:7.6pt;color:#8A919C;margin-left:1mm}'
+    +'.recs{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm}.rc{border:.3mm solid #D3D6DC;padding:3.6mm 4.5mm;display:flex;align-items:center;gap:3.2mm}.rc.on{border:.55mm solid var(--c);background:#EFF2F7}.rc b{display:block;font-family:Montserrat,sans-serif;font-weight:600;letter-spacing:.1em;font-size:9pt;color:var(--c)}.rc span{font-size:7.8pt;color:#59606B}'
+    +'.wt{display:grid;grid-template-columns:1fr 1fr;gap:7mm}.wt table{width:100%;border-collapse:collapse}.wt table{align-self:start}.wt tr{height:5.4mm}.wt td{border-bottom:.25mm solid #E3E5EA;padding:0 1mm;font-size:7.8pt;line-height:1.2;white-space:nowrap}'
+    +'.wt.c3{grid-template-columns:repeat(3,1fr);gap:4mm}.wt.dense tr{height:4.5mm}.wt.dense td{font-size:7.1pt}.wt.c3 .ww{width:auto}.wt.c3 .wc{display:none}.wl{font-family:Montserrat,sans-serif;font-weight:600;font-size:7pt!important;width:6mm}.wn{color:#9AA1AB;width:7mm}.ww{font-family:Montserrat,sans-serif;font-weight:600;width:26mm}.wm{}.wc{color:#8A919C;font-size:7pt!important;text-align:right;width:9mm}.wd{text-align:right;color:#59606B;font-size:7.4pt!important;width:15mm}'
+    +'.memo p{margin:0 0 .9mm;font-size:7.9pt;line-height:1.5}.memo b{font-weight:700}.foot{font-size:7.2pt;color:#59606B;margin-top:3mm}.foot b{color:#22252B}.none{font-size:9pt;color:#8A919C}'
+    +'.ft{position:absolute;left:15mm;right:15mm;bottom:8mm;display:flex;justify-content:space-between;font-family:Montserrat,sans-serif;letter-spacing:.3em;font-size:6.8pt;color:#9AA1AB}';
+  return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>배치 테스트 결과지 · '+E(r.name)+'</title><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet"><style>'+css+'</style></head><body><div class="page">'
+    +'<div class="hd"><div class="br"><img src="'+location.origin+'/app/vtlogo.jpg" alt="">MENTORS</div><div class="dots">'+[1,2,3,4].map(function(l){ return '<i style="background:'+LVC[l]+'"></i>'; }).join('')+'</div><div class="en">VOCABULARY LEVEL CHECK · REPORT</div><h1>배치 테스트 <span>결과지</span></h1></div>'
+    +'<div class="body"><div class="info"><div><span>이름</span><b>'+E(r.name)+'</b></div><div><span>학교</span><b>'+E(r.school||'')+'</b></div><div><span>학년</span><b>'+E(GR)+'</b></div><div><span>응시일</span><b>'+DATE+'</b></div></div>'
+    +'<div class="secs">'+secs+'</div>'
+    +'<h3><i></i>추천 시작 교재</h3><div class="recs">'+rec+'</div>'
+    +'<h3><i></i>다시 확인할 단어<small>틀린 '+wrong.length+'문항 · DAY는 그 단어가 실린 교재 DAY</small></h3>'+wt
+    +'<h3><i></i>상담 메모</h3><div class="memo">'+M.map(function(x){ return '<p>· '+x+'</p>'; }).join('')+'</div>'
+    +'<div class="foot">· 섹션별 '+tot[1]+'문항 중 '+pass+'개 이상이면 통과입니다. · 담당 선생님 <b>'+E(teacher||'')+'</b></div></div>'
+    +'<div class="ft"><span>MENTORS · LEVEL CHECK</span><span>결과지</span></div></div></body></html>';
 }
 window.dftAsGrade=function(id,uid,use){
   var b=document.querySelector('.dft-rs-pb .go'); if(b){ b.disabled=true; b.textContent='채점 중…'; }
