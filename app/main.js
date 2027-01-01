@@ -18002,10 +18002,154 @@ window.dftAsResult=function(id,uid,use){
       +'<div class="dft-rs-w"><span>틀린 문항</span>'+(wrong.length?wrong.map(function(m){ return '<em>'+m.no+'번'+(m.unknown?' (모름)':'')+'</em>'; }).join(''):'<em class="ok">없음</em>')+'</div>'
       +groups.map(function(g,i){ return '<div class="dft-rs-g"><div class="dft-rs-gt">지문 '+(i+1)+' <small>'+dfE(srcName(g.src))+'</small><span>'+g.qs.filter(function(m){ return m.correct; }).length+' / '+g.qs.length+'</span></div><table class="dft-t"><thead><tr><th>번호</th><th>채점</th><th>고른 답</th><th>정답</th></tr></thead><tbody>'
         +g.qs.map(function(m){ return '<tr class="'+(m.correct?'':'bad')+'"><th>'+m.no+'</th><td>'+mk(m)+'</td><td>'+(m.unknown?'모름':m.choice?ch(m.choice):'무응답')+'</td><td>'+ch(m.answer)+'</td></tr>'; }).join('')+'</tbody></table></div>'; }).join('')
+      +(!pend&&r.assess.type==='입학 진단'?'<div class="dft-rs-rep"><button type="button" onclick="dftAsReport(\''+id+'\',\''+uid+'\')">입학 진단 결과지 보기 · 인쇄</button></div>':'')
       +'<div class="dft-note">'+(r.assess.published?'학생에게 점수가 공개됐고, 성적 탭에 자동채점으로 저장돼 있어요.':'아직 마감 전이에요. 마감하면 학생에게 점수가 열리고 성적 탭에 저장돼요.')+' 정답은 선생님 화면에서만 보여요.</div>';
     ov.querySelector('.dft-rs').innerHTML=h;
   }).catch(function(e){ ov.querySelector('.dft-rs').innerHTML='<div class="dfs-msg">'+dfE(e.message)+'</div><button type="button" data-rs-x class="dfs-b2">닫기</button>'; });
 };
+/* ---------- 입학 진단 결과지 (A4 2쪽, 인쇄·PDF 저장) : 예전에 만든 결과지 PDF와 같은 디자인 ---------- */
+window.dftAsReport=function(id,uid){
+  var ov=document.createElement('div'); ov.className='dfrp-ov';
+  ov.innerHTML='<div class="dfrp-bar"><b>입학 진단 결과지</b><span class="dfrp-msg">결과지를 만드는 중…</span><button type="button" class="dfrp-print" disabled>인쇄 · PDF 저장</button><button type="button" class="dfrp-x" aria-label="닫기">✕</button></div><div class="dfrp-wrap"><iframe class="dfrp-fr" title="입학 진단 결과지"></iframe></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('.dfrp-x').onclick=function(){ ov.remove(); };
+  dfApi('asReport',{id:id,uid:uid}).then(function(r){
+    var fr=ov.querySelector('.dfrp-fr'); fr.srcdoc=dfRepHtml(r);
+    ov.querySelector('.dfrp-msg').textContent=r.meta?'A4 2쪽 · 인쇄 창에서 \'PDF로 저장\'을 고르면 파일로 받을 수 있어요':'이 세트는 문항별 해설 자료가 아직 없어 점수·문항 결과만 담았어요';
+    var pb=ov.querySelector('.dfrp-print'); pb.disabled=false; pb.onclick=function(){ try{ fr.contentWindow.focus(); fr.contentWindow.print(); }catch(e){ dfToast('인쇄 창을 열지 못했어요'); } };
+    var fit=function(){ var w=ov.querySelector('.dfrp-wrap').clientWidth-24, s=Math.min(1,w/794); fr.style.transform='scale('+s+')'; fr.style.marginBottom=(-(1-s)*fr.offsetHeight)+'px'; };
+    fr.onload=function(){ try{ fr.style.height=fr.contentDocument.body.scrollHeight+'px'; }catch(e){} fit(); }; window.addEventListener('resize',fit);
+  }).catch(function(e){ ov.querySelector('.dfrp-msg').textContent=e.message; });
+};
+function dfRepHtml(r){
+  var E=function(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+  var C={c:'#24474A',deep:'#1B3739',sub:'#A9C2C0',soft:'#EBF2F0',gold:'#C2A066',ink:'#1F2A2B',gray:'#7C8A8B',line:'#D6E2E0',red:'#B4473C'};
+  var RN={R1:'핵심 정리',R2:'문단 구조',R3:'정의·분류·비교',R4:'인과·과정·조건',R5:'개념·원리·모형',R6:'근거 추적·선지 판단',R7:'추론·보기 적용',V:'어휘'};
+  var CIR='①②③④⑤', M=r.meta, mcq=r.mcq||[], n=mcq.length;
+  var W={}; mcq.forEach(function(m){ if(!m.correct) W[m.no]=1; });
+  var wrong=mcq.filter(function(m){ return !m.correct; }).map(function(m){ return m.no; }), ok=n-wrong.length;
+  var pickOf={}; mcq.forEach(function(m){ pickOf[m.no]=m.unknown?0:(m.choice||0); });
+  var ansOf={}; mcq.forEach(function(m){ ansOf[m.no]=m.answer; });
+  var d=new Date(r.submittedAt||Date.now()), mon=d.getMonth()+1;
+  var DATE=d.getFullYear()+'. '+String(mon).padStart(2,'0')+'. '+String(d.getDate()).padStart(2,'0');
+  var GRADE=([11,12,1,2].indexOf(mon)>=0?'예비':'')+(r.grade||'');
+  var SET=String(r.setName||'').replace(/_/g,' ').replace(/^입학진단/,'').trim()+'';
+  SET=(r.grade||'')+' 입학 진단 '+((String(r.setName||'').match(/(\d)회/)||[])[1]||'1')+'회';
+  // 문항·지문
+  var Q, P;
+  if (M){ Q=M.Q.map(function(q){ return {n:q.n,p:q.p,r:q.r,a:ansOf[q.n]}; }); P=M.P; }
+  else { var pids=[]; mcq.forEach(function(m){ if(pids.indexOf(m.pid)<0) pids.push(m.pid); });
+    Q=mcq.map(function(m){ return {n:m.no,p:pids.indexOf(m.pid)+1,r:'',a:m.answer}; });
+    P=pids.map(function(pid){ var x=/^G(\d)-(\d{4})(\d\d)-(?:[A-Z]-)?(\d+)/.exec(pid||''); return {area:'',title:x?(x[2]+'년 '+Number(x[3])+'월 고'+x[1]):E(pid),src:x?'학력평가 기출':''}; }); }
+  var qs=function(i){ return Q.filter(function(q){ return q.p===i; }); };
+  var pstat=P.map(function(p,i){ var a=qs(i+1), g=a.filter(function(q){ return !W[q.n]; }).length; return {i:i+1,p:p,qs:a,got:g,tot:a.length,rate:a.length?g/a.length:1}; });
+  var LV=r.level||'표준', bad=r.bad||0;
+  var NOTE={'입문':'정답률 '+Math.round(ok/n*100)+'%<br>절반 이상 틀린 지문 '+bad+'개<br>첫 4주는 과제량을 낮춰 시작','표준':'정답률 '+Math.round(ok/n*100)+'%<br>절반 이상 틀린 지문 '+bad+'개<br>기본 과제량으로 바로 시작','심화':'정답률 '+Math.round(ok/n*100)+'%'}[LV]||'';
+  var A=(M&&M.A)||{}, H=(M&&M.H)||{}, HQ=(M&&M.HQ)||{}, MISS=(M&&M.MISS)||{};
+  var blanks=wrong.filter(function(no){ return !pickOf[no]; });
+  var tailBlank=blanks.length>=2 && blanks.every(function(no){ return no>n-6; });
+  var notPick=wrong.filter(function(no){ return A[no]&&/않은/.test(A[no].ask||''); });
+  var worst=pstat.slice().sort(function(a,b){ return (b.tot-b.got)-(a.tot-a.got)||a.rate-b.rate; })[0];
+  var nm=function(s){ return s.p.area?E(s.p.area)+' 지문':'지문 '+s.i; };
+  var pn=function(s){ return (s.p.area?E(s.p.area)+' 지문':'지문 '+s.i)+'('+E(s.p.title)+')'; };
+  // 한 줄 진단
+  var ONE;
+  if (!wrong.length) ONE='<b>'+n+'문항을 모두 맞혔습니다.</b> 지문 분야와 관계없이 근거를 찾아 선지를 판단하는 힘이 안정적입니다.';
+  else if (tailBlank) ONE='틀린 '+wrong.length+'문항 중 '+blanks.length+'문항(<b>'+blanks.join('·')+'번</b>)은 답을 고르지 않았습니다. 마지막 지문에서 시간이 모자랐는지, 어려운 문항을 건너뛰었는지 먼저 확인해야 합니다.';
+  else { var fullP=pstat.filter(function(s){ return s.got===s.tot; });
+    ONE=(fullP.length?fullP.map(nm).join('·')+' '+fullP.reduce(function(a,s){ return a+s.tot; },0)+'문항은 모두 맞혔지만, ':'')+'오답 '+wrong.length+'개 중 '+(worst.tot-worst.got)+'개가 <b>'+pn(worst)+'</b>에 몰렸습니다.'
+      +(notPick.length>=2?' ‘적절하지 않은 것’ 문항 '+notPick.length+'개를 놓쳐, 선지를 근거 문장과 대조하는 단계를 보강해야 합니다.':blanks.length?' '+blanks.join('·')+'번은 답을 고르지 않았습니다.':''); }
+  // 잘한 점·보완할 점
+  var STRONG=[], WEAK=[];
+  var fulls=pstat.filter(function(s){ return s.got===s.tot; });
+  if (fulls.length) STRONG.push(fulls.map(pn).join(', ')+' '+fulls.reduce(function(a,s){ return a+s.tot; },0)+'문항을 모두 맞혔습니다.');
+  else { var best=pstat.slice().sort(function(a,b){ return b.rate-a.rate; })[0]; STRONG.push(pn(best)+'에서 '+best.got+'/'+best.tot+'으로 가장 안정적이었습니다.'); }
+  if (M){ var codes={}; Q.forEach(function(q){ (codes[q.r]=codes[q.r]||[]).push(q); });
+    var perfect=Object.keys(codes).filter(function(c){ return c!=='V'&&codes[c].length>=2&&codes[c].every(function(q){ return !W[q.n]; }); });
+    if (perfect.length) STRONG.push(perfect.map(function(c){ return c+' '+RN[c]; }).join(', ')+' 문항은 모두 맞혀 이 읽기 방식은 잡혀 있습니다.');
+    else if (!W[Q[Q.length-1].n] && Q[Q.length-1].r==='V') STRONG.push('어휘 문항('+Q[Q.length-1].n+'번)을 맞혀 문맥 속 의미 파악은 됩니다.'); }
+  pstat.filter(function(s){ return s.rate<0.6; }).forEach(function(s){
+    var ws=s.qs.filter(function(q){ return W[q.n]; });
+    var rc={}; ws.forEach(function(q){ if(q.r&&q.r!=='V') rc[q.r]=(rc[q.r]||0)+1; }); var top=Object.keys(rc).sort(function(a,b){ return rc[b]-rc[a]; })[0];
+    WEAK.push(pn(s)+' '+s.got+'/'+s.tot+': '+ws.map(function(q){ return q.n; }).join('·')+'번을 놓쳤습니다.'+(top?' 주로 '+top+' '+RN[top]+' 문항입니다.':'')); });
+  if (notPick.length>=2) WEAK.push('‘적절하지 않은 것’ 문항 '+notPick.join('·')+'번에서 지문과 비슷해 보이는 선지를 근거 줄과 대조하지 않고 넘겼습니다.');
+  if (blanks.length) WEAK.push(blanks.join('·')+'번은 답을 고르지 않았습니다. 마지막 지문까지 시간을 남기는 운영이 필요합니다.');
+  if (!WEAK.length && wrong.length) WEAK.push(wrong.join('·')+'번을 놓쳤습니다. 아래 오답 분석의 근거 문장을 다시 확인합니다.');
+  if (!WEAK.length) WEAK.push('큰 약점은 보이지 않습니다. 심화 과제로 시간 단축과 고난도 &lt;보기&gt; 문항을 연습합니다.');
+  // 처방
+  var wc={}; wrong.forEach(function(no){ var q=Q.filter(function(x){ return x.n===no; })[0]; if(q&&q.r&&q.r!=='V') wc[q.r]=(wc[q.r]||0)+1; });
+  var wcs=Object.keys(wc).sort(function(a,b){ return wc[b]-wc[a]||(a<b?-1:1); });
+  var join='현재 주차 본책을 받아 그 주 남은 요일부터 풉니다(앞 요일은 채우지 않음). '+(LV==='입문'?'숙련도 <b>입문</b>: 첫 4주는 <b>평일 1지문 + 다시 풀기</b>로 낮춰 시작하고(앱에서 과제량 조정), 이후 표준으로 전환합니다.':'숙련도 <b>'+LV+'</b>, 기본 과제량.');
+  var RX=[['합류',join]];
+  if (blanks.length) RX.push(['시간 확인',blanks.join('·')+'번을 비워 두었습니다. 첫 주 앱의 지문별 소요 시간으로 시간 부족인지 확인하고, 4지문 35분 배분(지문당 8분 + 검토 3분)을 연습합니다.']);
+  if (M){ RX.push(['브리지 키트','첫 2주 토요일은 다시 풀기 대신 브리지 키트.'+(wcs.length?' 특히 <b>'+wcs.slice(0,3).map(function(c){ return c+' '+RN[c]; }).join(' · ')+'</b> 시범을 꼼꼼히.':'')]);
+    RX.push(['보강북',wcs.length?'첫 처방 후보는 <b>'+wcs.slice(0,2).map(function(c){ return c+' '+RN[c]; }).join('·')+'</b>입니다. 첫 주 일요일 앱 결과와 함께 확정합니다.':'진단에서 두드러진 약점 코드가 없어, 첫 주 일요일 앱 결과로 처방을 정합니다.']); }
+  RX.push(['재판정','진단은 '+n+'문항 한 번의 결과입니다. 2주 뒤 앱의 R코드별 정답률로 숙련도와 보강 R코드를 다시 정합니다.']);
+  // 습관
+  var hk=[]; if (blanks.length && H.time) hk.push('time');
+  var hc={}; wrong.forEach(function(no){ var k=HQ[no]; if(k&&H[k]) hc[k]=(hc[k]||0)+1; });
+  Object.keys(hc).sort(function(a,b){ return hc[b]-hc[a]; }).forEach(function(k){ if(hk.indexOf(k)<0) hk.push(k); });
+  ['map','cmp','calc','target','flow','para','par'].forEach(function(k){ if(H[k]&&hk.indexOf(k)<0) hk.push(k); });
+  var HABIT=hk.slice(0,3).map(function(k){ return H[k]; });
+  // ---- HTML ----
+  var cards=pstat.map(function(s){ return '<div class="pc'+(s.rate<0.6?' weak':'')+'"><div class="pk">지문 '+s.i+' · '+E(s.p.area)+'</div><div class="pt">'+E(s.p.title)+'</div><div class="ps">'+E(s.p.src)+'</div><div class="pr"><b>'+s.got+'</b><span>/ '+s.tot+'</span><div class="dots">'+s.qs.map(function(q){ return '<i class="'+(W[q.n]?'x':'o')+'"></i>'; }).join('')+'</div></div></div>'; }).join('');
+  var grid=Q.map(function(q){ return '<div class="qc'+(W[q.n]?' w':'')+'"><div class="qn">'+q.n+'</div><div class="qm">'+(W[q.n]?'✕':'○')+'</div><div class="qr">'+(q.r==='V'?'어휘':(q.r||''))+'</div></div>'; }).join('');
+  var rrows='';
+  if (M){ var cd={}; Q.forEach(function(q){ (cd[q.r]=cd[q.r]||[]).push(q); });
+    ['R1','R2','R3','R4','R5','R6','R7','V'].forEach(function(c){ if(!cd[c]) return; var a=cd[c], g=a.filter(function(q){ return !W[q.n]; }).length, pct=g/a.length;
+      rrows+='<tr><td class="rc">'+(c!=='V'?c:'—')+'</td><td>'+RN[c]+'</td><td class="nq">'+a.map(function(q){ return q.n; }).join(', ')+'</td><td class="sc">'+g+' / '+a.length+'</td><td><div class="bar"><span style="width:'+Math.round(pct*100)+'%"></span></div></td><td>'+(pct<0.6?'<em class="lo">보완</em>':'')+'</td></tr>'; }); }
+  var arows='', notes='';
+  wrong.forEach(function(no){ var q=Q.filter(function(x){ return x.n===no; })[0]||{}, a=A[no]||{}, pk=pickOf[no];
+    arows+='<tr><td class="an">'+no+'번</td><td>'+(a.ask||'')+'</td><td class="ac">'+(q.r||'')+'</td><td>'+(a.short||'')+'</td><td class="aa ap">'+(pk?CIR.charAt(pk-1):'무응답')+'</td><td class="aa">'+(q.a?CIR.charAt(q.a-1):'')+'</td></tr>';
+    var mt=MISS[no+'_'+pk]||(pk?'':'답을 고르지 않았습니다. ')+(a.miss||'');
+    if (mt) notes+='<p><span class="nn">'+no+'번</span>'+(pk&&!MISS[no+'_'+pk]?'고른 '+CIR.charAt(pk-1)+(pk===1||pk===3?'은':'는')+' 정답이 아닙니다. ':'')+mt+'</p>'; });
+  var hd=function(i){ return '<img class="hd" src="'+location.origin+'/app/dfrep_h'+i+'.jpg" alt="">'; };
+  var foot=function(pg){ return '<div class="ft"><span>멘토즈 스터디카페 울산송정점 · Team MONO</span><span>교사 상담용 · '+pg+' / 2</span></div>'; };
+  var info='<div class="info"><div><span>이름</span><b>'+E(r.name)+'</b></div><div><span>학교</span><b>'+E(r.school||'-')+'</b></div><div><span>학년</span><b>'+E(GRADE)+'</b></div><div><span>응시 세트</span><b>'+E(SET)+'</b></div><div><span>작성일</span><b>'+DATE+'</b></div></div>';
+  var CRIT='<b>판정 기준</b> · 입문: 정답률 60% 미만이거나 절반 이상 틀린 지문이 2개 이상 · 심화: 정답률 87% 이상이고 모든 지문 75% 이상 · 그 밖은 표준'+(r.startedAt&&r.submittedAt?' · 소요 '+Math.round((r.submittedAt-r.startedAt)/60000)+'분 / 제한 '+r.minutes+'분(참고)':'');
+  var p1='<div class="page">'+hd(1)+info
+    +'<div class="sum"><div class="big"><div class="bl">총점</div><div class="bv"><b>'+ok+'</b><span>/ '+n+'</span></div><div class="bp">정답률 '+Math.round(ok/n*100)+'%</div></div>'
+    +'<div class="lvl"><div class="bl">숙련도 판정</div><div class="lv">'+LV+'</div><div class="ls">'+NOTE+'</div></div>'
+    +'<div class="one"><div class="bl">한 줄 진단</div><div class="ot">'+ONE+'</div></div></div>'
+    +'<h3><i></i>지문별 결과</h3><div class="cards" style="grid-template-columns:repeat('+Math.max(1,pstat.length)+',1fr)">'+cards+'</div>'
+    +'<h3><i></i>문항별 결과 <small>○ 정답 · ✕ 오답'+(M?' · 아래는 문항이 주로 보는 R코드':'')+'</small></h3><div class="grid" style="grid-template-columns:repeat('+n+',1fr)">'+grid+'</div><div class="crit">'+CRIT+'</div>'
+    +(M?'<h3><i></i>R코드별 정답 <small>문항이 1~2개뿐인 코드는 참고용입니다</small></h3><table class="rt"><tr><th>코드</th><th>읽기 능력</th><th>문항</th><th>정답</th><th></th><th></th></tr>'+rrows+'</table>':'')
+    +'<div class="two"><div class="sw"><div class="swh">잘한 점</div><ul>'+STRONG.map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ul></div><div class="sw w"><div class="swh">보완할 점</div><ul>'+WEAK.map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ul></div></div>'
+    +foot(1)+'</div>';
+  var p2='<div class="page">'+hd(2)
+    +'<h3 style="margin-top:7mm"><i></i>틀린 문항 분석 <small>고른 번호와 정답을 함께 보고 놓친 지점을 적었습니다</small></h3>'
+    +(wrong.length?'<table class="at"><tr><th>문항</th><th>묻는 것</th><th>코드</th><th>정답 근거</th><th>선택</th><th>정답</th></tr>'+arows+'</table><div class="anotes">'+notes+'</div>':'<p class="none">틀린 문항이 없습니다.</p>')
+    +'<h3><i></i>Daily Finale 처방</h3><table class="rx">'+RX.map(function(x){ return '<tr><td class="rk">'+x[0]+'</td><td>'+x[1]+'</td></tr>'; }).join('')+'</table>'
+    +(HABIT.length?'<h3><i></i>매일 지문에서 지킬 세 가지</h3><div class="habits">'+HABIT.map(function(h,i){ return '<div class="hb"><div class="hn">'+(i+1)+'</div><div><b>'+h[0]+'</b><p>'+h[1]+'</p></div></div>'; }).join('')+'</div>':'')
+    +'<div class="sign"><span>다음 점검 · 2주 뒤 앱 R코드별 정답률</span><span>담당 선생님 ______________</span></div>'
+    +foot(2)+'</div>';
+  var css='@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#fff}body{font-family:"Noto Sans KR",sans-serif;color:'+C.ink+';font-size:9.2pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+    +'.page{width:210mm;height:297mm;position:relative;padding:0 15mm;page-break-after:always;overflow:hidden;background:#fff}.page:last-child{page-break-after:auto}'
+    +'@media screen{body{background:#E9E4DE}.page{margin:0 auto 10px;box-shadow:0 2px 10px rgba(0,0,0,.12)}}'
+    +'.hd{display:block;margin:0 -15mm;width:210mm;height:26.3mm;object-fit:cover}'
+    +'.info{display:grid;grid-template-columns:1fr 1.25fr .9fr 1.25fr 1fr;border-bottom:.3mm solid '+C.line+';margin-top:6mm}.info div{padding:2.4mm 0 2.6mm;display:flex;flex-direction:column;gap:.8mm}.info span{font-size:7pt;color:'+C.gray+';letter-spacing:.05em}.info b{font-size:10.5pt}'
+    +'.sum{display:grid;grid-template-columns:36mm 44mm 1fr;gap:3.5mm;margin-top:4.5mm}.sum>div{border-radius:2.5mm;padding:3.5mm 4mm}.big{background:'+C.c+';color:#fff}.lvl{background:'+C.soft+'}.one{border:.35mm solid '+C.line+'}'
+    +'.bl{font-size:7.2pt;letter-spacing:.08em;opacity:.8;font-weight:500}.bv{margin-top:1.5mm}.bv b{font-size:27pt;font-weight:800;line-height:1}.bv span{font-size:11pt;margin-left:1mm;opacity:.85}.bp{font-size:8pt;color:'+C.gold+';font-weight:700;margin-top:1.2mm}'
+    +'.lv{font-size:17pt;font-weight:800;color:'+C.c+';margin-top:1.6mm}.ls{font-size:7.6pt;color:'+C.gray+';margin-top:1.2mm;line-height:1.45}.ot{font-size:9.2pt;line-height:1.6;margin-top:1.6mm;font-weight:500}.ot b{color:'+C.c+'}'
+    +'h3{font-size:10.5pt;margin:4.2mm 0 2.2mm;display:flex;align-items:center;gap:2mm;color:'+C.deep+'}h3 i{width:1.2mm;height:4mm;background:'+C.gold+';display:inline-block}h3 small{font-weight:400;font-size:7.4pt;color:'+C.gray+';margin-left:1.5mm}'
+    +'.cards{display:grid;gap:2.6mm}.pc{border:.35mm solid '+C.line+';border-radius:2.2mm;padding:3mm 3.2mm}.pc.weak{border-color:'+C.red+';background:#FBF3F1}.pk{font-size:7pt;color:'+C.gray+';font-weight:700}'
+    +'.pt{font-size:9.6pt;font-weight:700;margin-top:1.2mm;line-height:1.3;height:8.4mm;overflow:hidden}.ps{font-size:6.8pt;color:'+C.gray+';margin-top:.6mm;line-height:1.35;height:6.4mm;overflow:hidden}.pr{display:flex;align-items:baseline;gap:1mm;margin-top:1.6mm}.pr b{font-size:15pt}.pr span{color:'+C.gray+';font-size:8pt}'
+    +'.pc.weak .pr b{color:'+C.red+'}.dots{margin-left:auto;display:flex;gap:.9mm}.dots i{width:2.3mm;height:2.3mm;border-radius:50%;background:'+C.c+'}.dots i.x{background:#fff;border:.4mm solid '+C.red+'}'
+    +'.grid{display:grid;gap:1.2mm}.qc{border:.3mm solid '+C.line+';border-radius:1.5mm;text-align:center;padding:1.3mm 0 1.4mm}.qn{font-size:7pt;color:'+C.gray+'}.qm{font-size:11pt;font-weight:700;color:'+C.c+';line-height:1.35}.qr{font-size:6.4pt;color:'+C.gray+'}.qc.w{background:'+C.red+';border-color:'+C.red+'}.qc.w div{color:#fff}'
+    +'.rt{width:100%;border-collapse:collapse}.rt th{font-size:7pt;color:'+C.gray+';font-weight:500;text-align:left;padding:0 2mm 1.2mm;border-bottom:.3mm solid '+C.line+'}.rt td{padding:.95mm 2mm;border-bottom:.25mm solid #EDF2F1;font-size:8.6pt}'
+    +'.rc{font-weight:800;color:'+C.c+';width:11mm}.nq{color:'+C.gray+';font-size:7.8pt}.sc{font-weight:700;width:15mm;white-space:nowrap}.bar{width:38mm;height:2mm;background:#E7EEED;border-radius:1mm;overflow:hidden}.bar span{display:block;height:100%;background:'+C.c+'}'
+    +'.lo{font-style:normal;font-size:7pt;font-weight:700;color:#fff;background:'+C.red+';padding:.4mm 1.6mm;border-radius:1mm}'
+    +'.two{display:grid;grid-template-columns:1fr 1fr;gap:3.5mm;margin-top:4mm}.sw{background:'+C.soft+';border-radius:2.2mm;padding:3.2mm 4mm}.sw.w{background:#FBF3F1}.swh{font-weight:800;font-size:9.4pt;color:'+C.c+'}.sw.w .swh{color:'+C.red+'}.sw ul{margin:1.8mm 0 0;padding-left:4mm}.sw li{line-height:1.5;margin-bottom:.6mm;font-size:8.4pt}'
+    +'.rx{width:100%;border-collapse:collapse}.rx td{padding:2.2mm 2.5mm;border-bottom:.25mm solid '+C.line+';font-size:8.7pt;line-height:1.6;vertical-align:top}.rk{width:25mm;font-weight:800;color:'+C.c+';white-space:nowrap}.rx b{color:'+C.deep+'}'
+    +'.habits{display:grid;grid-template-columns:repeat(3,1fr);gap:2.6mm}.hb{display:flex;gap:2.4mm;background:'+C.soft+';border-radius:2.2mm;padding:3mm 3.2mm}.hn{width:5.4mm;height:5.4mm;border-radius:50%;background:'+C.c+';color:#fff;font-weight:800;font-size:8pt;display:flex;align-items:center;justify-content:center;flex:none}.hb b{font-size:8.8pt}.hb p{margin:1mm 0 0;font-size:7.9pt;line-height:1.55;color:#3C4849}'
+    +'.sign{display:flex;justify-content:space-between;margin-top:6mm;font-size:8.4pt;color:'+C.gray+';border-top:.3mm solid '+C.line+';padding-top:3mm}'
+    +'.crit{background:#F2F5F4;border-radius:2mm;padding:2.4mm 3.5mm;margin-top:2.6mm;font-size:7.4pt;line-height:1.55;color:#4C5859}.crit b{color:'+C.ink+'}'
+    +'.at{width:100%;border-collapse:collapse}.at th{font-size:7pt;color:'+C.gray+';font-weight:500;text-align:left;padding:0 2mm 1.4mm;border-bottom:.3mm solid '+C.line+'}.at th:nth-last-child(-n+2){text-align:center}.at td{padding:2mm 2mm;border-bottom:.25mm solid #EDF2F1;font-size:8.4pt;vertical-align:top}'
+    +'.an{font-weight:800;color:'+C.red+';width:13mm;white-space:nowrap}.ac{font-weight:800;color:'+C.c+';width:11mm}.aa{text-align:center;font-weight:700;width:11mm}.ap{color:'+C.red+';white-space:nowrap;width:13mm}'
+    +'.anotes{margin-top:3mm}.anotes p{margin:0 0 1.8mm;font-size:8.1pt;line-height:1.6}.anotes .nn{color:'+C.red+';font-weight:800;margin-right:2mm}.none{font-size:9pt;color:'+C.gray+'}'
+    +'.ft{position:absolute;left:15mm;right:15mm;bottom:8mm;display:flex;justify-content:space-between;font-size:6.8pt;color:'+C.gray+';letter-spacing:.04em}';
+  return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>입학 진단 결과지 · '+E(r.name)+'</title><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet"><style>'+css+'</style></head><body>'+p1+p2+'</body></html>';
+}
 window.dftAsGrade=function(id,uid,use){
   var b=document.querySelector('.dft-rs-pb .go'); if(b){ b.disabled=true; b.textContent='채점 중…'; }
   dfApi('asGrade',{id:id,uid:uid,use:use}).then(function(){ dfToast('저장된 답으로 채점했어요'); var o=document.querySelector('.dft-rs-ov'); if(o) o.remove(); dftLoad(); })
