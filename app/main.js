@@ -18299,6 +18299,14 @@ window.mpAutoTodos=function(src, items){
         return 0;
       }).catch(function(){ return 0; }));
     });
+    // 일정이 바뀌어(시작일 변경 등) 오늘 차례가 아닌 Daily Finale 본책 할 일은 지움 — 손대지 않은(미완료·공부 시간 없음) 것만
+    if (src==='df'){
+      var keep=items.map(function(it){ return it.key; });
+      jobs.push(getDocs(query(collection(db,'todos'),where('uid','==',uid),where('date','==',date))).then(function(sn){
+        var dels=sn.docs.filter(function(d){ var x=d.data(); return x.autoSrc==='df' && /^df_/.test(x.autoKey||'') && keep.indexOf(x.autoKey)<0 && x.status!=='done' && x.status!=='progressing' && !x.studyTime && !x.timerAccum && TimerEngine.todoId!==d.id; });
+        return Promise.all(dels.map(function(d){ return deleteDoc(d.ref); })).then(function(){ return dels.length; });
+      }).catch(function(){ return 0; }));
+    }
     Promise.all(jobs).then(function(r){ if (r.some(Boolean)) { try{ loadTodos(); }catch(e){} } });
   }catch(e){ console.warn('[auto todos]', e); }
 };
