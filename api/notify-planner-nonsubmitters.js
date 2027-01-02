@@ -120,6 +120,15 @@ module.exports = async function handler(req, res) {
 
     const studentSnap = await db.collection('users').where('role', '==', 'student').get();
 
+    // 승인된 결석(종일) 기간인 학생은 제외 — 벌점 판정(lib/pts.js absences)과 같은 기준
+    const awayUids = new Set();
+    const absSnap = await db.collection('outingRequests').where('kind', '==', 'absent').get();
+    absSnap.docs.forEach((d) => {
+      const r = d.data();
+      if (r.status === 'approved' && r.startDate && r.startDate <= today && today <= (r.endDate || r.startDate)) awayUids.add(r.studentUid);
+    });
+    let absent = 0;
+
     const targets = [];
     studentSnap.docs.forEach((d) => {
       const u = d.data();
@@ -128,6 +137,7 @@ module.exports = async function handler(req, res) {
       if (myBranch && u.branch && u.branch !== myBranch) { otherBranch++; return; }
       if (u.suspended === true || u.graduated === true) return;
       if (submittedUids.has(d.id)) { alreadySubmitted++; return; }
+      if (awayUids.has(d.id)) { absent++; return; }
       if (!u.fcmToken) { noToken++; return; }
       targets.push({ uid: d.id, token: u.fcmToken, name: u.name || '' });
     });
@@ -156,7 +166,7 @@ module.exports = async function handler(req, res) {
     }
 
     return res.status(200).json({
-      date: today, slot, scanned, otherBranch, alreadySubmitted, noToken,
+      date: today, slot, scanned, otherBranch, alreadySubmitted, absent, noToken,
       targeted: targets.length, sent, failed,
     });
   } catch (e) {

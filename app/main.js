@@ -10330,8 +10330,11 @@ function buildTDashboard(){
     // 오늘 플래너 조회와 코멘트 조회는 서로 의존관계가 없으므로 병렬로 동시에 요청
     return Promise.all([
       getDocs(query(collection(db,'planners'),where('date','==',today))),
-      getDocs(query(collection(db,'comments'), where('branch','==',_myBP)))
+      getDocs(query(collection(db,'comments'), where('branch','==',_myBP))),
+      getDocs(query(collection(db,'outingRequests'),where('kind','==','absent'))).catch(function(){ return {docs:[]}; })
     ]).then(function(dashResults){
+      var awayToday={};
+      dashResults[2].docs.forEach(function(d){ var r=d.data(); if(r.status==='approved'&&r.startDate&&r.startDate<=today&&today<=(r.endDate||r.startDate)) awayToday[r.studentUid]=true; });
       var plannerSnap = dashResults[0], allCommentsSnap = dashResults[1];
       var submittedToday=plannerSnap.docs.filter(function(d){var b=d.data().branch;return (!b||b===_myBP) && !!d.data().submittedAt;}).map(function(d){return d.data().name;});
       // 상담 알림 데이터 수집 - 예전에는 학생 한 명당 조회를 따로따로 날려서(N+1) 학생 수만큼
@@ -10355,9 +10358,9 @@ function buildTDashboard(){
         var days=Math.floor((new Date()-lastDate)/(1000*60*60*24));
         return {uid:s.uid,name:s.name,days:days,urgent:days>=14,warning:days>=7&&days<14};
       });
-      return {consults: consults, submittedToday: submittedToday};
+      return {consults: consults, submittedToday: submittedToday, awayToday: awayToday};
     }).then(function(dashData){
-        var consults = dashData.consults, submittedToday = dashData.submittedToday;
+        var consults = dashData.consults, submittedToday = dashData.submittedToday, awayToday = dashData.awayToday||{};
         // 학생별 상태 매핑
         var consultMap={};
         consults.forEach(function(c){consultMap[c.uid]=c;});
@@ -10367,14 +10370,16 @@ function buildTDashboard(){
         function studentCardHtml(s){
           var c=consultMap[s.uid]||{};
           var submitted=submittedToday.includes(s.name);
+          var away=!submitted&&awayToday[s.uid];
           var cardClass='s-card-normal';
-          if(c.urgent||!submitted) cardClass='s-card-urgent';
+          if(c.urgent||(!submitted&&!away)) cardClass='s-card-urgent';
           else if(c.warning) cardClass='s-card-warning';
           var badges='';
           if(c.urgent&&c.days===999) badges+='<span class="badge badge-red">상담기록 없음</span>';
           else if(c.urgent) badges+='<span class="badge badge-red">상담 '+c.days+'일</span>';
           else if(c.warning) badges+='<span class="badge badge-gold">상담 '+c.days+'일</span>';
           if(submitted) badges+='<span class="badge badge-green">✓ 제출</span>';
+          else if(away) badges+='<span class="badge badge-gold">결석 승인</span>';
           else badges+='<span class="badge badge-red">미제출</span>';
           var avatar=avatarCircleHtml(s.name, s.avatar, 40, {chars:2, cls:'s-card-av-inner'});
           return '<div class="s-card '+cardClass+'" onclick="teacherTab(2);setTimeout(function(){var sel=document.getElementById(\'t-grade-student\');if(sel){sel.value=\''+s.uid+'\';loadStudentGrades(\''+s.uid+'\');}},200);">'
@@ -10393,7 +10398,7 @@ function buildTDashboard(){
         var kpis = '<div class="kpi-grid">'
           +'<div class="kpi"><div class="kpi-label">전체 학생</div><div class="kpi-value">'+students.length+'<span>명</span></div></div>'
           +'<div class="kpi kpi-green"><div class="kpi-label">제출 완료</div><div class="kpi-value">'+submittedToday.length+'<span>명</span></div></div>'
-          +'<div class="kpi kpi-red"><div class="kpi-label">미제출</div><div class="kpi-value">'+(students.length-submittedToday.length)+'<span>명</span></div></div>'
+          +'<div class="kpi kpi-red"><div class="kpi-label">미제출</div><div class="kpi-value">'+students.filter(function(s){return !submittedToday.includes(s.name)&&!awayToday[s.uid];}).length+'<span>명</span></div></div>'
           +'<div class="kpi kpi-burg"><div class="kpi-label">상담 필요</div><div class="kpi-value">'+needConsult+'<span>명</span></div></div>'
           +'</div>';
 
@@ -10455,9 +10460,13 @@ function buildTPlanner(){
     return Promise.all([
       getDocs(query(collection(db,'planners'),where('date','==',today))),
       getDocs(query(collection(db,'planners'), where('date','>=',d30Str))),
-      getDocs(collection(db,'lectures'))
+      getDocs(collection(db,'lectures')),
+      getDocs(query(collection(db,'outingRequests'),where('kind','==','absent'))).catch(function(){ return {docs:[]}; })
     ]).then(function(prefetch){
     var _prefetchToday = prefetch[0], _prefetchHist = prefetch[1], _prefetchLectures = prefetch[2];
+    // 오늘 승인된 결석(종일) 학생 — 미제출자에서 빼고 따로 표시 (벌점·알림 기준과 같음)
+    var awayToday = {};
+    prefetch[3].docs.forEach(function(d){ var r=d.data(); if(r.status==='approved'&&r.startDate&&r.startDate<=today&&today<=(r.endDate||r.startDate)) awayToday[r.studentUid]=true; });
     return Promise.resolve(_prefetchToday).then(function(plannerSnap){
       var myBranchP=getBranch();
       var todayPlanners=plannerSnap.docs
@@ -10465,7 +10474,8 @@ function buildTPlanner(){
         .map(function(d){return d.data();});
       var submittedUids = {};
       todayPlanners.forEach(function(p){ submittedUids[p.uid]=true; });
-      var absentStudents = students.filter(function(s){ return !submittedUids[s.uid]; });
+      var absentStudents = students.filter(function(s){ return !submittedUids[s.uid] && !awayToday[s.uid]; });
+      var awayStudents = students.filter(function(s){ return !submittedUids[s.uid] && awayToday[s.uid]; });
 
       // 최근 30일 제출 기록 (제출률/제출지연 횟수 계산용) - 이미 병렬로 받아둔 결과 사용
       var histPromise = Promise.resolve(_prefetchHist).then(function(snap){
@@ -10519,10 +10529,11 @@ function buildTPlanner(){
         }).join('');
         if(!lectureHtml) lectureHtml='<div style="color:var(--tx3);font-size:13px;padding:10px 0">등록된 인강이 없습니다</div>';
         var absentHtml = !absentStudents.length
-          ? '<div style="color:var(--green);font-size:13px;padding:8px 0;font-weight:600;">🎉 전원 제출 완료!</div>'
+          ? '<div style="color:var(--green);font-size:13px;padding:8px 0;font-weight:600;">🎉 '+(awayStudents.length?'결석 승인 학생 빼고 ':'')+'전원 제출 완료!</div>'
           : '<div class="planner-thumb-grid">'+absentStudents.map(function(s){
               return '<div class="planner-thumb" onclick="openPlannerSubmitHistoryModal(\''+s.uid+'\',\''+escapeHtml(s.name).replace(/'/g,"\\'")+'\')" style="opacity:0.85;border-color:rgba(224,82,82,0.3);cursor:pointer;"><div style="display:flex;align-items:center;justify-content:space-between"><div><div class="planner-thumb-name">'+escapeHtml(s.name)+'</div><div class="planner-thumb-status" style="color:var(--red);">❌ 미제출 · 탭하여 현황 보기</div></div></div></div>';
             }).join('')+'</div>';
+        if (awayStudents.length) absentHtml += '<div style="font-size:12px;color:var(--tx3);margin-top:8px;">🏠 결석 승인 '+awayStudents.length+'명 — '+awayStudents.map(function(s){return escapeHtml(s.name);}).join(', ')+' (미제출 알림·벌점 대상 아님)</div>';
 
         var statRows = students.slice().sort(function(a,b){return (a.name||'').localeCompare(b.name||'','ko');}).map(function(s){
           var h = histByUid[s.uid] || {total:0, late:0};
